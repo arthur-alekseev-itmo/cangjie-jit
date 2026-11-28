@@ -9,17 +9,23 @@
 
 #include "RegisterAllocation.h"
 
+namespace Cangjie::CHIR {
+class Function;
+}
+
 namespace Cangjie::JIT::X86_64 {
 
 class InterferenceGraph;
 class ValueNumeration;
+class TypeLayouts;
 
 class RegisterAllocator {
 public:
     virtual ~RegisterAllocator() = default;
 
     virtual RegisterAllocation Allocate(
-        const ValueNumeration& numeration, const InterferenceGraph& interferenceGraph) const = 0;
+        const CHIR::Function& function, TypeLayouts& layouts, const ValueNumeration& numeration,
+        const InterferenceGraph& interferenceGraph) const = 0;
 };
 
 } // namespace Cangjie::JIT::X86_64

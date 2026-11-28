@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "ExceptionLandingEmitter.h"
+#include "FunctionAbiEmitter.h"
+#include "MemoryEmitter.h"
 #include "SafepointRecorder.h"
 #include "TypeInfoEmitter.h"
 #include "../../../Runtime/FunctionMetadata.h"
@@ -51,6 +53,8 @@ public:
     TypeInfoEmitter& GetTypeInfoEmitter() noexcept { return typeInfoEmitter; }
     SafepointRecorder& GetSafepointRecorder() noexcept { return safepointRecorder; }
     ExceptionLandingEmitter& GetExceptionLandingEmitter() noexcept { return exceptionLandingEmitter; }
+    MemoryEmitter& GetMemoryEmitter() noexcept { return memoryEmitter; }
+    FunctionAbiEmitter& GetFunctionAbiEmitter() noexcept { return functionAbiEmitter; }
     asmjit::Error GetError() const noexcept;
     asmjit::Label GetBlockLabel(const CHIR::Block* block);
     asmjit::Label GetEpilogueLabel() const noexcept;
@@ -86,6 +90,8 @@ private:
     SafepointRecorder safepointRecorder{*this};
     ExceptionLandingEmitter exceptionLandingEmitter{*this};
     TypeInfoEmitter typeInfoEmitter{*this};
+    MemoryEmitter memoryEmitter{*this};
+    FunctionAbiEmitter functionAbiEmitter{*this};
     asmjit::Label epilogueLabel;
     std::unordered_map<const CHIR::Block*, asmjit::Label> blockLabels;
     const CHIR::Function* function;

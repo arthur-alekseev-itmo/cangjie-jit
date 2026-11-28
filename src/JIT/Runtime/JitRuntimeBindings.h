@@ -8,6 +8,7 @@
 #define CANGJIE_JIT_X86_64_JIT_RUNTIME_BINDINGS_H
 
 #include <Cangjie.h>
+#include <cstdint>
 
 #include <string>
 #include <string_view>
@@ -18,9 +19,17 @@
 #include "RuntimeError.h"
 #include "../X86_64/Types.h"
 
+namespace MapleRuntime {
+class TypeInfo;
+class TypeTemplate;
+}
+
 
 namespace Cangjie::JIT::X86_64 {
 using SymbolName = std::string_view;
+using TypeInfoLookupFunction = MapleRuntime::TypeInfo* (*)(const char*);
+using TypeInfoCreationFunction =
+    MapleRuntime::TypeInfo* (*)(MapleRuntime::TypeTemplate*, uint32_t, MapleRuntime::TypeInfo**);
 
 using BindingResult = Result<void, RuntimeError>;
 using SymbolResult = Result<void*, RuntimeError>;

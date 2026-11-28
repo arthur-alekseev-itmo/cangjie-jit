@@ -19,16 +19,15 @@
 #include "cangjie/Mangle/CHIRTypeManglingUtils.h"
 
 namespace Cangjie::JIT::X86_64 {
-std::vector<uintptr_t> ExceptionLandingEmitter::GetExceptionTypes(const CHIR::Block& block)
+std::vector<MapleRuntime::TypeInfo*> ExceptionLandingEmitter::GetExceptionTypes(const CHIR::Block& block)
 {
     const auto exceptions = block.GetExceptions();
     if (exceptions.empty()) {
-        return {0};
+        return {nullptr};
     }
     auto& bindings = context.GetGlobalContext().GetRuntimeBindings();
-    using LookupType = void* (*)(const char*);
-    const auto lookup = reinterpret_cast<LookupType>(bindings.GetTypeByName());
-    std::vector<uintptr_t> types;
+    const auto lookup = bindings.GetTypeByName();
+    std::vector<MapleRuntime::TypeInfo*> types;
     types.reserve(exceptions.size());
     for (auto type : exceptions) {
         JIT_ASSERT(type != nullptr, "exception type is required");
@@ -38,7 +37,7 @@ std::vector<uintptr_t> ExceptionLandingEmitter::GetExceptionTypes(const CHIR::Bl
         const auto name = CHIR::GetTypeQualifiedName(*type, true);
         auto info = lookup(name.c_str());
         JIT_ASSERT(info != nullptr, "exception type information is missing from loaded libraries");
-        types.push_back(reinterpret_cast<uintptr_t>(info));
+        types.push_back(info);
     }
     return types;
 }

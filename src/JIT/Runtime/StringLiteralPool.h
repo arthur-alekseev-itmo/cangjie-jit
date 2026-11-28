@@ -13,6 +13,10 @@
 #include <unordered_map>
 #include <vector>
 
+namespace MapleRuntime {
+class TypeInfo;
+}
+
 namespace Cangjie::JIT::X86_64 {
 class JitRuntimeBindings;
 
@@ -24,8 +28,8 @@ public:
     const void* GetOrCreate(std::string_view text);
 
 private:
-    void* GetByteArrayTypeInfo() const;
-    const void* StoreLiteral(std::string text, void* byteArrayTypeInfo);
+    MapleRuntime::TypeInfo* GetByteArrayTypeInfo() const;
+    const void* StoreLiteral(std::string text, MapleRuntime::TypeInfo* byteArrayTypeInfo);
 
     JitRuntimeBindings& runtimeBindings;
     std::unordered_map<std::string, std::vector<uint64_t>> literals;

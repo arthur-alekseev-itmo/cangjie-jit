@@ -8,6 +8,10 @@
 
 #include <ostream>
 #include <utility>
+#include <algorithm>
+#include <limits>
+
+#include "../Utils/StackFrameUtils.h"
 
 #include "../JitAssert.h"
 namespace Cangjie::JIT::X86_64 {
@@ -66,8 +70,12 @@ void DumpLocation(const Location& location, std::ostream& output)
 } // namespace
 
 RegisterAllocation::RegisterAllocation(std::vector<Location> locations, size_t stackSlotCount,
-    std::vector<std::optional<size_t>> allocationSlots) noexcept
-    : locations(std::move(locations)), allocationSlots(std::move(allocationSlots)), stackSlotCount(stackSlotCount)
+    std::unordered_map<ValueNumeration::Id, FrameObject> valueObjects,
+    std::unordered_map<ValueNumeration::Id, FrameObject> allocationObjects, std::optional<size_t> sretSlot,
+    std::unordered_map<ValueNumeration::Id, StructReference> structReferences) noexcept
+    : locations(std::move(locations)), valueObjects(std::move(valueObjects)),
+      allocationObjects(std::move(allocationObjects)), sretSlot(sretSlot),
+      structReferences(std::move(structReferences)), stackSlotCount(stackSlotCount)
 {
 }
 
@@ -94,9 +102,77 @@ size_t RegisterAllocation::ReserveStackSlots(size_t count) noexcept
     return first;
 }
 
-std::optional<size_t> RegisterAllocation::GetAllocationSlot(ValueNumeration::Id valueId) const noexcept
+FrameObject RegisterAllocation::ReserveFrameObject(const CHIR::Type& type, const TypeLayout& layout)
 {
-    return valueId < allocationSlots.size() ? allocationSlots[valueId] : std::nullopt;
+    constexpr size_t WORD = sizeof(uint64_t);
+    JIT_ASSERT(layout.alignment && (layout.alignment & (layout.alignment - 1)) == 0 &&
+        layout.alignment <= 16, "JIT unsupported layout: frame alignment exceeds x86-64 stack alignment");
+    const auto bytes = std::max(layout.size, WORD);
+    JIT_ASSERT(bytes < static_cast<size_t>(std::numeric_limits<int32_t>::max()),
+        "JIT unsupported layout: frame object too large");
+    const auto words = (bytes + WORD - 1) / WORD;
+    JIT_ASSERT(stackSlotCount < static_cast<size_t>(std::numeric_limits<int32_t>::max()) / WORD - words - 2,
+        "JIT unsupported layout: frame too large");
+    auto count = stackSlotCount + words;
+    // Slots descend from RBP-16; align the lowest address, not the first slot.
+    while (((count + 1) * WORD) % layout.alignment != 0) {
+        ++count;
+    }
+    stackSlotCount = count;
+    return {StackFrameUtils::GetSlotOffset(count - 1, count), layout.size, layout.alignment, &type};
+}
+
+const FrameObject* RegisterAllocation::GetValueObject(ValueNumeration::Id valueId) const noexcept
+{
+    auto found = valueObjects.find(valueId);
+    return found == valueObjects.end() ? nullptr : &found->second;
+}
+
+const FrameObject* RegisterAllocation::GetAllocationObject(ValueNumeration::Id valueId) const noexcept
+{
+    auto found = allocationObjects.find(valueId);
+    return found == allocationObjects.end() ? nullptr : &found->second;
+}
+
+std::optional<size_t> RegisterAllocation::GetSRetSlot() const noexcept
+{
+    return sretSlot;
+}
+
+const StructReference* RegisterAllocation::GetStructReference(ValueNumeration::Id valueId) const noexcept
+{
+    auto found = structReferences.find(valueId);
+    return found == structReferences.end() ? nullptr : &found->second;
+}
+
+void RegisterAllocation::ReserveCallBoxSlots(
+    const CHIR::Expression& expression, const std::vector<bool>& arguments, bool result)
+{
+    if (std::any_of(arguments.begin(), arguments.end(), [](bool boxed) { return boxed; })) {
+        auto& slots = callBoxSlots[&expression];
+        slots.resize(arguments.size());
+        for (size_t i = 0; i < arguments.size(); ++i) {
+            if (arguments[i]) {
+                slots[i] = ReserveStackSlots(1);
+            }
+        }
+    }
+    if (result) {
+        callResultBoxSlots.emplace(&expression, ReserveStackSlots(1));
+    }
+}
+
+const std::vector<std::optional<size_t>>* RegisterAllocation::GetCallBoxSlots(
+    const CHIR::Expression& expression) const noexcept
+{
+    const auto found = callBoxSlots.find(&expression);
+    return found == callBoxSlots.end() ? nullptr : &found->second;
+}
+
+std::optional<size_t> RegisterAllocation::GetCallResultBoxSlot(const CHIR::Expression& expression) const noexcept
+{
+    const auto found = callResultBoxSlots.find(&expression);
+    return found == callResultBoxSlots.end() ? std::nullopt : std::optional<size_t>(found->second);
 }
 
 void RegisterAllocation::Dump(std::ostream& output) const

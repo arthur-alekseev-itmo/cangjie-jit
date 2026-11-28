@@ -8,8 +8,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <optional>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -97,11 +97,54 @@ Bits ComputeInitializedAtBlock(const std::vector<CHIR::Block*>& blocks,
     } while (changed);
     return std::move(initializedIn[target]);
 }
-} // namespace
 
-SafepointRoots ComputeSafepointLiveness(const CHIR::Function& function,
-    const ValueNumeration& numbers, const RegisterAllocation& allocation, const Liveness& liveness,
-    const CHIR::Expression& target)
+using RootOffsets = std::map<int32_t, std::vector<int32_t>, std::greater<int32_t>>;
+
+void SortUnique(std::vector<int32_t>& offsets)
+{
+    std::sort(offsets.begin(), offsets.end(), std::greater<int32_t>());
+    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+}
+
+int32_t ValueOffset(const RegisterAllocation& allocation, Id id)
+{
+    return StackFrameUtils::GetSlotOffset(
+        allocation.GetLocation(id).AsStack()->index, allocation.GetStackSlotCount());
+}
+
+void AddLeaves(const FrameObject* object, TypeLayouts& layouts, RootOffsets& roots)
+{
+    if (object) {
+        for (auto leaf : layouts.Get(*object->type).referenceOffsets) {
+            roots.try_emplace(object->offset + static_cast<int32_t>(leaf));
+        }
+    }
+}
+
+// Follow interior/alias chains to retain the payload even when its allocation SSA id is dead.
+void RetainStackOwner(Id id, const ValueNumeration& numbers, const RegisterAllocation& allocation,
+    TypeLayouts& layouts, const Bits& initialized, RootOffsets& roots, std::unordered_set<Id>& seen)
+{
+    JIT_ASSERT(initialized[id] && seen.insert(id).second,
+        "uninitialized or cyclic reference provenance at safepoint");
+    AddLeaves(allocation.GetAllocationObject(id), layouts, roots);
+    AddLeaves(allocation.GetValueObject(id), layouts, roots);
+    auto value = numbers.GetValue(id);
+    auto expression = value->IsLocalVar() ? static_cast<const CHIR::LocalVar*>(value)->GetExpr() : nullptr;
+    if (!expression) {
+        return;
+    }
+    const auto kind = expression->GetExprKind();
+    if (kind == CHIR::ExprKind::GET_ELEMENT_REF || kind == CHIR::ExprKind::GET_ELEMENT_BY_NAME ||
+        kind == CHIR::ExprKind::CONSTANT) {
+        if (auto base = numbers.GetId(expression->GetOperand(0))) {
+            RetainStackOwner(*base, numbers, allocation, layouts, initialized, roots, seen);
+        }
+    }
+}
+
+Bits InitializedBefore(const CHIR::Function& function, const ValueNumeration& numbers,
+    const RegisterAllocation& allocation, const Liveness& liveness, const CHIR::Expression& target)
 {
     auto body = function.GetBody();
     const size_t count = numbers.GetValueCount();
@@ -114,11 +157,6 @@ SafepointRoots ComputeSafepointLiveness(const CHIR::Function& function,
         auto slot = allocation.GetLocation(id).AsStack();
         JIT_ASSERT(slot != nullptr && slots.insert(slot->index).second,
             "safepoint liveness requires distinct stack locations");
-    }
-    for (Id id = 0; id < count; ++id) {
-        if (auto slot = allocation.GetAllocationSlot(id)) {
-            JIT_ASSERT(slots.insert(*slot).second, "stack allocation slot is disjoint from value slots");
-        }
     }
     const auto& blocks = liveness.GetBlocks();
     // GetBlockIndex asserts that the block belongs to the analyzed function.
@@ -160,7 +198,6 @@ SafepointRoots ComputeSafepointLiveness(const CHIR::Function& function,
     const size_t b = targetBlock;
     Bits initialized = ComputeInitializedAtBlock(blocks, predecessors, reachable, work, entry, b, numbers);
     JIT_ASSERT(liveness.ContainsExpression(target), "safepoint expression belongs to its block");
-    auto live = liveness.GetLiveBefore(target);
     const auto expressions = blocks[b]->GetExpressions();
     for (auto expr : expressions) {
         if (expr == &target) {
@@ -176,126 +213,76 @@ SafepointRoots ComputeSafepointLiveness(const CHIR::Function& function,
     // uninitialized even though the ordinary transfer kills the definition.
     const auto branches = target.GetSuccessAndErrorBlocks();
     if (branches.second && target.GetResult()) {
-        const auto e = liveness.GetBlockIndex(branches.second);
         const auto id = numbers.GetId(target.GetResult());
-        JIT_ASSERT(!(e && id && Liveness::Contains(liveness.GetLiveIn(branches.second), *id)),
+        JIT_ASSERT(!(id && Liveness::Contains(liveness.GetLiveIn(branches.second), *id)),
             "try result is not live on its exception edge");
     }
+    return initialized;
+}
 
-    FunctionMetadata::Roots gc{0, {}}, stack{0, {}};
-    std::unordered_map<Id, std::vector<int32_t>> derived;
-    std::unordered_set<Id> roots;
-    auto offset = [&](Id id) { return StackFrameUtils::GetSlotOffset(
-        allocation.GetLocation(id).AsStack()->index, allocation.GetStackSlotCount()); };
-    // Resolve interior references to either a stack allocation or a managed
-    // object base. The base may be dead in CHIR but must still be initialized.
-    std::function<int(Id, std::unordered_set<Id>&)> classify = [&](Id id, std::unordered_set<Id>& seen) -> int {
-        // A live value is initialized here unless the CHIR graph violates its
-        // own data flow; reference provenance must terminate.
-        JIT_ASSERT(initialized[id] && seen.insert(id).second,
-            "uninitialized or cyclic reference provenance at safepoint");
-        auto value = numbers.GetValue(id);
-        auto type = value ? value->GetType() : nullptr;
-        JIT_ASSERT(type != nullptr, "live value has a CHIR type");
-        auto expr = value->IsLocalVar() ? static_cast<const CHIR::LocalVar*>(value)->GetExpr() : nullptr;
-        auto referenceBase = type->IsRef() ? static_cast<const CHIR::RefType*>(type)->GetBaseType() : nullptr;
-        if (expr && expr->GetExprKind() == CHIR::ExprKind::ALLOCATE && referenceBase && referenceBase->IsRef()) {
-            auto storedBase = static_cast<const CHIR::RefType*>(referenceBase)->GetBaseType();
-            if (storedBase && storedBase->IsClass() && storedBase->IsMustLocalRegion() &&
-                allocation.GetAllocationSlot(id)) {
-                // The slot address moves with the stack; its contents are stable local-region pointers.
-                return 1;
-            }
-        }
-        if (type->IsLocalRegion() || (referenceBase && referenceBase->IsLocalRegion())) {
-            // Definitely local objects are stable region allocations. The
-            // runtime's local-root/finalizer registry traces their heap fields.
-            // A maybe-local parameter can instead be a movable heap object.
-            const bool allocatedHere = expr &&
-                (expr->GetExprKind() == CHIR::ExprKind::ALLOCATE ||
-                    expr->GetExprKind() == CHIR::ExprKind::TRY_ALLOCATE);
-            JIT_ASSERT(referenceBase && referenceBase->IsClass() &&
-                (referenceBase->IsMustLocalRegion() || allocatedHere),
-                "live maybe-local reference cannot be represented as a GC root");
-            return 0;
-        }
-        // Landing-pad GetException denotes the runtime's unmanaged
-        // ExceptionWrapper, not the managed exception returned by begin-catch.
-        if (expr && expr->GetExprKind() == CHIR::ExprKind::GET_EXCEPTION) {
-            return 0;
-        }
-        if (expr && (expr->GetExprKind() == CHIR::ExprKind::ALLOCATE ||
-                     expr->GetExprKind() == CHIR::ExprKind::TRY_ALLOCATE)) {
-            auto base = type->IsRef() ? static_cast<const CHIR::RefType*>(type)->GetBaseType() : nullptr;
-            if (base && base->IsClass()) {
-                roots.insert(id);
-                return 2;
-            }
-            JIT_ASSERT(expr->GetExprKind() == CHIR::ExprKind::ALLOCATE && base && base->IsPrimitive() &&
-                allocation.GetAllocationSlot(id),
-                "stack allocation has unsupported or potentially managed contents");
-            return 1;
-        }
-        if (expr && (expr->GetExprKind() == CHIR::ExprKind::GET_ELEMENT_REF ||
-                     expr->GetExprKind() == CHIR::ExprKind::GET_ELEMENT_BY_NAME)) {
-            const auto base = numbers.GetId(expr->GetOperand(0));
-            JIT_ASSERT(base, "interior reference base has an allocated location");
-            int kind = classify(*base, seen);
-            JIT_ASSERT(kind != 0, "interior reference has a managed base");
-            if (kind == 2) {
-                // classify() records a managed base, or a derived base. Find
-                // its ultimate root, and associate this location with it.
-                Id root = *base;
-                while (true) {
-                    auto v = numbers.GetValue(root);
-                    auto e = v->IsLocalVar() ? static_cast<const CHIR::LocalVar*>(v)->GetExpr() : nullptr;
-                    if (!e || (e->GetExprKind() != CHIR::ExprKind::GET_ELEMENT_REF &&
-                               e->GetExprKind() != CHIR::ExprKind::GET_ELEMENT_BY_NAME)) {
-                        break;
-                    }
-                    root = numbers.RequireId(e->GetOperand(0));
-                }
-                derived[root].push_back(offset(id));
-            }
-            return kind;
-        }
-        if (IsObjectType(*type)) {
-            roots.insert(id);
-            return 2;
-        }
-        JIT_ASSERT(!(type->IsRef() || type->IsCPointer() || type->IsCString()),
-            "reference origin cannot be represented exactly");
-        JIT_ASSERT(type->IsPrimitive() || type->IsVoid() || type->IsNothing(),
-            "live aggregate or unknown CHIR type requires a GC layout");
-        return 0;
-    };
-    for (Id id = 0; id < count; ++id) {
-        if (!Liveness::Contains(live, id)) {
-            continue;
-        }
+void AddLiveValue(Id id, const ValueNumeration& numbers, const RegisterAllocation& allocation,
+    TypeLayouts& layouts, const Bits& initialized, RootOffsets& roots, std::vector<int32_t>& stack)
+{
+    JIT_ASSERT(initialized[id], "live safepoint value is initialized");
+    auto value = numbers.GetValue(id);
+    const auto& type = *value->GetType();
+    auto expression = value->IsLocalVar() ? static_cast<const CHIR::LocalVar*>(value)->GetExpr() : nullptr;
+    if (expression && expression->GetExprKind() == CHIR::ExprKind::GET_EXCEPTION) {
+        return; // The runtime ExceptionWrapper is unmanaged.
+    }
+    if (const auto reference = allocation.GetStructReference(id)) {
+        roots[reference->baseOffset].push_back(reference->addressOffset);
         std::unordered_set<Id> seen;
-        if (classify(id, seen) == 1) {
-            stack.slots.push_back(offset(id));
+        RetainStackOwner(id, numbers, allocation, layouts, initialized, roots, seen);
+        return;
+    }
+    if (type.IsStruct() || type.IsTuple()) {
+        std::unordered_set<Id> seen;
+        RetainStackOwner(id, numbers, allocation, layouts, initialized, roots, seen);
+        stack.push_back(ValueOffset(allocation, id));
+        return;
+    }
+    if (IsObjectType(type)) {
+        auto base = static_cast<const CHIR::RefType&>(type).GetBaseType();
+        if (type.IsLocalRegion() || base->IsLocalRegion()) {
+            const bool allocatedHere = expression &&
+                (expression->GetExprKind() == CHIR::ExprKind::ALLOCATE ||
+                    expression->GetExprKind() == CHIR::ExprKind::TRY_ALLOCATE);
+            JIT_ASSERT(base->IsClass() && (base->IsMustLocalRegion() || allocatedHere),
+                "live maybe-local reference cannot be represented as a GC root");
+            return;
+        }
+        roots.try_emplace(ValueOffset(allocation, id));
+        return;
+    }
+    JIT_ASSERT(!type.IsRef(), "interior reference has preplanned owner state");
+    layouts.Get(type);
+}
+} // namespace
+
+SafepointRoots ComputeSafepointLiveness(const CHIR::Function& function,
+    const ValueNumeration& numbers, const RegisterAllocation& allocation, const Liveness& liveness,
+    TypeLayouts& layouts, const CHIR::Expression& target)
+{
+    const auto initialized = InitializedBefore(function, numbers, allocation, liveness, target);
+    const auto& live = liveness.GetLiveBefore(target);
+    RootOffsets roots;
+    FunctionMetadata::Roots gc{0, {}}, stack{0, {}};
+    for (Id id = 0; id < numbers.GetValueCount(); ++id) {
+        if (Liveness::Contains(live, id)) {
+            AddLiveValue(id, numbers, allocation, layouts, initialized, roots, stack.slots);
         }
     }
-    for (auto id : roots) {
-        gc.slots.push_back(offset(id));
+    if (auto sret = allocation.GetSRetSlot()) {
+        stack.slots.push_back(StackFrameUtils::GetSlotOffset(*sret, allocation.GetStackSlotCount()));
     }
-    auto sortUnique = [](std::vector<int32_t>& values) {
-        std::sort(values.begin(), values.end(), std::greater<int32_t>());
-        values.erase(std::unique(values.begin(), values.end()), values.end());
-    };
-    sortUnique(gc.slots);
-    sortUnique(stack.slots);
-    FunctionMetadata::DerivedRoots perRoot;
-    perRoot.reserve(gc.slots.size());
-    for (auto slot : gc.slots) {
-        const auto it = std::find_if(roots.begin(), roots.end(), [&](Id id) { return offset(id) == slot; });
-        JIT_ASSERT(it != roots.end(), "safepoint root has a corresponding value");
-        auto values = derived[*it];
-        sortUnique(values);
-        perRoot.push_back({0, std::move(values)});
+    SortUnique(stack.slots);
+    FunctionMetadata::DerivedRoots derived;
+    for (auto& [offset, addresses] : roots) {
+        gc.slots.push_back(offset);
+        SortUnique(addresses);
+        derived.push_back({0, std::move(addresses)});
     }
-    return {std::move(gc), std::move(stack), std::move(perRoot)};
+    return {std::move(gc), std::move(stack), std::move(derived)};
 }
 } // namespace Cangjie::JIT::X86_64

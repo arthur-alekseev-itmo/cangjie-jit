@@ -5,6 +5,7 @@
 // See https://cangjie-lang.cn/pages/LICENSE for license information.
 
 #include "MemoryUtils.h"
+#include "../Compilers/Context/GlobalContext.h"
 
 #include "RegisterUtils.h"
 #include "StackFrameUtils.h"
@@ -108,6 +109,12 @@ void MemoryUtils::Move(FunctionContext& context, const Location& destination, co
     } else {
         assembler.mov(getMemory(destination), scratch);
     }
+}
+
+void MemoryUtils::MoveAddress(FunctionContext& context, const Location& destination, const Location& source,
+    const asmjit::x86::Gp& scratch)
+{
+    Move(context, destination, source, *context.GetGlobalContext().GetCHIRBuilder().GetUInt64Ty(), scratch);
 }
 
 void MemoryUtils::StoreConstant(FunctionContext& context, uint64_t bits, const Location& destination,

@@ -25,6 +25,8 @@ class MemoryUtils final {
 public:
     static void Move(FunctionContext& context, const Location& destination, const Location& source,
         const CHIR::Type& type, const asmjit::x86::Gp& scratch);
+    static void MoveAddress(FunctionContext& context, const Location& destination, const Location& source,
+        const asmjit::x86::Gp& scratch);
     static void StoreConstant(FunctionContext& context, uint64_t bits, const Location& destination,
         const CHIR::Type& type, const asmjit::x86::Gp& scratch);
 };

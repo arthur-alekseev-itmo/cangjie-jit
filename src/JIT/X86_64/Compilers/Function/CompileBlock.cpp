@@ -36,114 +36,6 @@
 
 namespace Cangjie::JIT::X86_64 {
 namespace {
-bool IsLocalClassReference(const CHIR::Type* type)
-{
-    if (!type || !type->IsRef()) {
-        return false;
-    }
-    auto base = static_cast<const CHIR::RefType*>(type)->GetBaseType();
-    return base && base->IsClass() && base->IsMustLocalRegion();
-}
-
-size_t ScalarWidth(const CHIR::Type* type)
-{
-    if (!type) {
-        return 0;
-    }
-    if (IsLocalClassReference(type)) {
-        return 64;
-    }
-    if (type->IsRef() || type->IsCPointer() || type->IsCString()) {
-        return 0;
-    }
-    return TypeUtils::TypeWidth(*type);
-}
-
-bool MatchesReference(const CHIR::Value* reference, const CHIR::Type* type)
-{
-    if (!reference || !reference->GetType() || !reference->GetType()->IsRef() || !type ||
-        (!ScalarWidth(type) && !type->IsUnit())) {
-        return false;
-    }
-    auto base = static_cast<const CHIR::RefType*>(reference->GetType())->GetBaseType();
-    if (IsLocalClassReference(type)) {
-        auto expr = reference->IsLocalVar() ? static_cast<const CHIR::LocalVar*>(reference)->GetExpr() : nullptr;
-        return base == type && expr && expr->GetExprKind() == CHIR::ExprKind::ALLOCATE;
-    }
-    return base && base->GetTypeKind() == type->GetTypeKind();
-}
-
-void CompileAllocate(FunctionContext& context, const CHIR::Allocate& expression)
-{
-    auto result = expression.GetResult();
-    JIT_ASSERT(MatchesReference(result, expression.GetType()),
-        "allocation requires a supported scalar type and a stack slot");
-    const auto id = context.GetValueNumeration().RequireId(result);
-    const auto& allocation = context.GetRegisterAllocation();
-    const auto slot = allocation.GetAllocationSlot(id);
-    JIT_ASSERT(slot, "allocation result has a stack slot");
-    const auto offset = StackFrameUtils::GetSlotOffset(*slot, allocation.GetStackSlotCount());
-    context.GetAssembler().lea(asmjit::x86::rax, asmjit::x86::ptr(asmjit::x86::rbp, offset));
-    auto resultLocation = context.GetValueLocation(result);
-    MemoryUtils::Move(context, *resultLocation, RegisterUtils::ToLocation(asmjit::x86::rax),
-        *result->GetType(), asmjit::x86::r11);
-}
-
-void CompileLoad(FunctionContext& context, const CHIR::Load& expression)
-{
-    auto result = expression.GetResult();
-    auto type = result ? result->GetType() : nullptr;
-    auto location = expression.GetLocation();
-    JIT_ASSERT(MatchesReference(location, type), "load requires a matching supported scalar reference");
-    if (type->IsUnit()) {
-        context.GetAssembler().xor_(asmjit::x86::eax, asmjit::x86::eax);
-        auto resultLocation = context.GetValueLocation(result);
-        MemoryUtils::Move(context, *resultLocation,
-            RegisterUtils::ToLocation(asmjit::x86::rax), *result->GetType(), asmjit::x86::r11);
-        return;
-    }
-    auto sourceLocation = context.GetValueLocation(location);
-    MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rcx),
-        *sourceLocation, *location->GetType(), asmjit::x86::r11);
-    auto& a = context.GetAssembler();
-    const auto width = ScalarWidth(type);
-    switch (width) {
-        case 8: a.movzx(asmjit::x86::eax, asmjit::x86::byte_ptr(asmjit::x86::rcx)); break;
-        case 16: a.movzx(asmjit::x86::eax, asmjit::x86::word_ptr(asmjit::x86::rcx)); break;
-        case 32: a.mov(asmjit::x86::eax, asmjit::x86::dword_ptr(asmjit::x86::rcx)); break;
-        case 64: a.mov(asmjit::x86::rax, asmjit::x86::qword_ptr(asmjit::x86::rcx)); break;
-        default: JIT_FAIL("load requires a matching supported scalar reference");
-    }
-    TypeUtils::NormalizeInteger(a, asmjit::x86::rax, width, type->IsSignedInteger());
-    const auto resultLocation = context.GetValueLocation(result);
-    MemoryUtils::Move(context, *resultLocation, RegisterUtils::ToLocation(asmjit::x86::rax),
-        *result->GetType(), asmjit::x86::r11);
-}
-
-void CompileStore(FunctionContext& context, const CHIR::Store& expression)
-{
-    const auto value = expression.GetValue();
-    const auto type = value ? value->GetType() : nullptr;
-    const auto location = expression.GetLocation();
-    JIT_ASSERT(MatchesReference(location, type), "store requires a matching supported scalar reference");
-    if (type->IsUnit()) {
-        return;
-    }
-    const auto valueLocation = context.GetValueLocation(value);
-    const auto referenceLocation = context.GetValueLocation(location);
-    MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rax), *valueLocation,
-        *value->GetType(), asmjit::x86::r11);
-    MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rcx), *referenceLocation,
-        *location->GetType(), asmjit::x86::r11);
-    auto& a = context.GetAssembler();
-    switch (ScalarWidth(type)) {
-        case 8: a.mov(asmjit::x86::byte_ptr(asmjit::x86::rcx), asmjit::x86::al); break;
-        case 16: a.mov(asmjit::x86::word_ptr(asmjit::x86::rcx), asmjit::x86::ax); break;
-        case 32: a.mov(asmjit::x86::dword_ptr(asmjit::x86::rcx), asmjit::x86::eax); break;
-        case 64: a.mov(asmjit::x86::qword_ptr(asmjit::x86::rcx), asmjit::x86::rax); break;
-        default: JIT_FAIL("store requires a matching supported scalar reference");
-    }
-}
 
 void CompileRTTI(FunctionContext& context, const CHIR::GetRTTI& expression)
 {
@@ -383,7 +275,7 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
             if (allocation.GetType() && allocation.GetType()->IsClass()) {
                 CompileObjectAllocate(context, allocation);
             } else {
-                CompileAllocate(context, allocation);
+                context.GetMemoryEmitter().Compile(expression);
             }
             break;
         }
@@ -397,10 +289,15 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
             CompileLocalRegion(context, static_cast<const CHIR::EndRegion&>(expression));
             break;
         case CHIR::ExprKind::LOAD:
-            CompileLoad(context, static_cast<const CHIR::Load&>(expression));
-            break;
         case CHIR::ExprKind::STORE:
-            CompileStore(context, static_cast<const CHIR::Store&>(expression));
+        case CHIR::ExprKind::TUPLE:
+        case CHIR::ExprKind::FIELD:
+        case CHIR::ExprKind::FIELD_BY_NAME:
+        case CHIR::ExprKind::GET_ELEMENT_REF:
+        case CHIR::ExprKind::GET_ELEMENT_BY_NAME:
+        case CHIR::ExprKind::STORE_ELEMENT_REF:
+        case CHIR::ExprKind::STORE_ELEMENT_BY_NAME:
+            context.GetMemoryEmitter().Compile(expression);
             break;
         case CHIR::ExprKind::NEG:
         case CHIR::ExprKind::NOT:

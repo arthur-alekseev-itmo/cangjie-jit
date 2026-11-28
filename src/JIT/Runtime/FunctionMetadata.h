@@ -14,6 +14,10 @@
 #include <utility>
 #include <vector>
 
+namespace MapleRuntime {
+class TypeInfo;
+}
+
 namespace Cangjie::JIT::X86_64 {
 // Per-function metadata: frame and safepoint roots, exception tables and
 // stack-trace strings. Serialize emits a runtime descriptor with a
@@ -46,7 +50,7 @@ public:
     void RecordSafepoint(uint32_t pc, uint32_t gcRegisters, std::vector<int32_t> gcSlots,
         uint32_t stackRegisters, std::vector<int32_t> stackSlots, uint32_t line, DerivedRoots derived);
     // Null catch type denotes catch-all; empty types denote cleanup.
-    size_t RecordLandingPad(uint32_t offset, std::vector<uintptr_t> catchTypes);
+    size_t RecordLandingPad(uint32_t offset, std::vector<MapleRuntime::TypeInfo*> catchTypes);
     void RecordCallSite(uint32_t start, uint32_t length, size_t landingPad);
     // Addresses are final executable addresses, not their writable aliases.
     // Serialize writes the descriptor at metadataAddress and the prefix at
@@ -74,7 +78,7 @@ private:
     };
     struct LandingPad {
         uint32_t offset;
-        std::vector<uintptr_t> catchTypes;
+        std::vector<MapleRuntime::TypeInfo*> catchTypes;
     };
 
     EncodedPrefix EncodePrefix(

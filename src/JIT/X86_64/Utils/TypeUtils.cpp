@@ -6,9 +6,21 @@
 
 #include "TypeUtils.h"
 
+#include "../JitAssert.h"
+
 #include "cangjie/CHIR/IR/Type/Type.h"
 
 namespace Cangjie::JIT::X86_64 {
+const CHIR::Type& TypeUtils::StripRefs(const CHIR::Type& type) noexcept
+{
+    const auto* current = &type;
+    while (current->IsRef()) {
+        current = static_cast<const CHIR::RefType*>(current)->GetBaseType();
+        JIT_ASSERT(current != nullptr, "reference type has a base type");
+    }
+    return *current;
+}
+
 size_t TypeUtils::IntegerWidth(const CHIR::Type& type) noexcept
 {
     using T = CHIR::Type;
@@ -61,13 +73,15 @@ bool TypeUtils::IsFloatingRepresentation(const CHIR::Type& type) noexcept
 void TypeUtils::NormalizeInteger(asmjit::x86::Assembler& assembler, const asmjit::x86::Gp& reg,
     size_t width, bool isSigned)
 {
-    if (width != 64) {
-        assembler.shl(reg, 64 - width);
-        if (isSigned) {
-            assembler.sar(reg, 64 - width);
-        } else {
-            assembler.shr(reg, 64 - width);
-        }
+    if (width == 64) {
+        return;
+    }
+
+    assembler.shl(reg, 64 - width);
+    if (isSigned) {
+        assembler.sar(reg, 64 - width);
+    } else {
+        assembler.shr(reg, 64 - width);
     }
 }
 } // namespace Cangjie::JIT::X86_64

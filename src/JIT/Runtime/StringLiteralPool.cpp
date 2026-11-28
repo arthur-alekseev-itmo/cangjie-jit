@@ -29,13 +29,12 @@ const void* StringLiteralPool::GetOrCreate(std::string_view text)
     return StoreLiteral(std::move(key), typeInfo);
 }
 
-void* StringLiteralPool::GetByteArrayTypeInfo() const
+MapleRuntime::TypeInfo* StringLiteralPool::GetByteArrayTypeInfo() const
 {
-    using LookupType = void* (*)(const char*);
-    return reinterpret_cast<LookupType>(runtimeBindings.GetTypeByName())("RawArray<UInt8>");
+    return runtimeBindings.GetTypeByName()("RawArray<UInt8>");
 }
 
-const void* StringLiteralPool::StoreLiteral(std::string text, void* byteArrayTypeInfo)
+const void* StringLiteralPool::StoreLiteral(std::string text, MapleRuntime::TypeInfo* byteArrayTypeInfo)
 {
     const auto size = text.size();
     std::vector<uint64_t> storage(4 + (size + sizeof(uint64_t) - 1) / sizeof(uint64_t));

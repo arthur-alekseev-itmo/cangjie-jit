@@ -16,17 +16,28 @@ namespace Cangjie::CHIR {
 class Type;
 }
 
+namespace MapleRuntime {
+class TypeInfo;
+class TypeTemplate;
+}
+
 namespace Cangjie::JIT::X86_64 {
 class FunctionContext;
 
 class TypeInfoEmitter final {
 public:
     explicit TypeInfoEmitter(FunctionContext& context) noexcept : context(context) {}
-    void* GetConcreteTypeInfo(const CHIR::Type& type);
+    MapleRuntime::TypeInfo* GetConcreteTypeInfo(const CHIR::Type& type);
     void LoadTypeInfo(const CHIR::Type& type, const asmjit::x86::Gp& target);
     void StoreTypeInfos(const std::vector<const CHIR::Type*>& types, int32_t rspOffset);
 
 private:
+    bool TryEmitParentTypeInfo(const CHIR::Type& type, const asmjit::x86::Gp& target);
+    bool TryEmitGenericTypeInfo(const CHIR::Type& type, const asmjit::x86::Gp& target);
+    bool TryEmitThisTypeInfo(const CHIR::Type& type, const asmjit::x86::Gp& target);
+    bool TryEmitInstantiatedTypeInfo(const CHIR::Type& type, const asmjit::x86::Gp& target);
+    bool TryEmitConcreteTypeInfo(const CHIR::Type& type, const asmjit::x86::Gp& target);
+
     FunctionContext& context;
 };
 } // namespace Cangjie::JIT::X86_64

@@ -29,6 +29,6 @@ struct SafepointRoots {
 // yet initialized.
 SafepointRoots ComputeSafepointLiveness(const CHIR::Function& function,
     const ValueNumeration& numeration, const RegisterAllocation& allocation, const Liveness& liveness,
-    const CHIR::Expression& expression);
+    TypeLayouts& layouts, const CHIR::Expression& expression);
 } // namespace Cangjie::JIT::X86_64
 #endif

@@ -7,15 +7,14 @@
 #include "CompileFunction.h"
 
 #include <utility>
+#include <algorithm>
+#include <array>
 
 #include "../../RegisterAllocation/LivenessAnalysis.h"
 #include "../../RegisterAllocation/LivenessInterferenceGraphBuilder.h"
 #include "../../RegisterAllocation/TrivialStackRegalloc.h"
 #include "../../RegisterAllocation/ValueNumeration.h"
 #include "../../Utils/SystemVCallingConvention.h"
-#include "../../Utils/MemoryUtils.h"
-#include "../../Utils/TypeUtils.h"
-#include "../../Utils/RegisterUtils.h"
 #include "../../Utils/StackFrameUtils.h"
 #include "../../JitAssert.h"
 #include "../../../Runtime/RuntimeError.h"
@@ -27,6 +26,43 @@
 #include "cangjie/CHIR/IR/Value/Value.h"
 
 namespace Cangjie::JIT::X86_64 {
+namespace {
+constexpr int32_t STACK_GUARD_TLS_OFFSET = 5 * sizeof(uint64_t);
+constexpr uint32_t ENTRY_CHECK_FRAME_SIZE = 2 * sizeof(uint64_t);
+constexpr uint32_t ENTRY_CHECK_ADJUSTED_SIZE = ENTRY_CHECK_FRAME_SIZE + 2 * sizeof(uint64_t);
+constexpr std::array<uint32_t, 6> ARGUMENT_REGISTER_BITS = {5, 4, 1, 2, 8, 9};
+
+FunctionMetadata::Roots CollectEntryStackRoots(const CHIR::Function& function,
+    const ParameterPlacement& placement)
+{
+    FunctionMetadata::Roots roots;
+    const auto add = [&](const Location& location) {
+        if (const auto reg = location.AsGpRegister()) {
+            JIT_ASSERT(reg->index < ARGUMENT_REGISTER_BITS.size(), "entry address uses an argument register");
+            roots.registers |= uint32_t{1} << ARGUMENT_REGISTER_BITS[reg->index];
+        } else {
+            const auto stack = location.AsIncomingStack();
+            JIT_ASSERT(stack, "entry address uses a register or incoming stack slot");
+            roots.slots.push_back(StackFrameUtils::GetIncomingArgumentOffset(stack->index));
+        }
+    };
+    for (const auto parameter : function.GetParams()) {
+        const auto type = placement.abiParameterTypes.at(parameter);
+        if (type->IsRef() || type->IsStruct() || type->IsTuple()) {
+            add(placement.locations.at(parameter));
+        }
+        if (const auto base = placement.basePointerLocations.find(parameter);
+            base != placement.basePointerLocations.end()) {
+            add(base->second);
+        }
+    }
+    if (placement.sretLocation) {
+        add(*placement.sretLocation);
+    }
+    std::sort(roots.slots.begin(), roots.slots.end(), std::greater<int32_t>());
+    return roots;
+}
+} // namespace
 
 CompileFunction::CompileFunction(GlobalContext& globalContext, const CHIR::Function& function) noexcept
     : globalContext(globalContext), function(function)
@@ -57,7 +93,8 @@ CodeAddress CompileFunction::CompileToAddressImpl() const
     auto valueNumeration = ValueNumerator(function).Run();
     auto liveness = LivenessAnalysis::Analyze(function, valueNumeration);
     auto registerAllocation = TrivialStackRegalloc().Allocate(
-        valueNumeration, LivenessInterferenceGraphBuilder().Build(function, valueNumeration, liveness));
+        function, globalContext.GetTypeLayouts(), valueNumeration,
+        LivenessInterferenceGraphBuilder().Build(function, valueNumeration, liveness));
     FunctionContext context(globalContext, &function, std::move(valueNumeration), std::move(liveness),
         std::move(registerAllocation));
     context.Prepare();
@@ -115,13 +152,10 @@ CodeAddress CompileFunction::Publish(FunctionContext& context) const
     return base + PREFIX_SIZE;
 }
 
-/// Function prologue:
-///   push rbp
-///   mov rbp rsp
-///   call L1
-/// L1:
-///   sub rsp <stack_space>
-void CompileFunction::MakePrologue(FunctionContext& context) const
+// Check the prospective frame before allocating it or initializing any payload.
+// StackGrowStub preserves every incoming GP/SIMD operand and relocates the
+// argument addresses described at its return PC; RAX/R11 are not ABI operands.
+void CompileFunction::MakePrologue(FunctionContext& context, const ParameterPlacement& placement) const
 {
     const auto slots = context.GetRegisterAllocation().GetStackSlotCount();
     const auto size = StackFrameUtils::GetFrameSize(slots + 1);
@@ -131,6 +165,26 @@ void CompileFunction::MakePrologue(FunctionContext& context) const
     assembler.mov(asmjit::x86::rbp, asmjit::x86::rsp);
     assembler.call(marker);
     assembler.bind(marker);
+    const auto frameReady = assembler.newLabel();
+    assembler.lea(asmjit::x86::rax, asmjit::x86::ptr(asmjit::x86::rbp, -static_cast<int32_t>(size)));
+    assembler.cmp(asmjit::x86::rax, asmjit::x86::qword_ptr(asmjit::x86::r15, STACK_GUARD_TLS_OFFSET));
+    assembler.ja(frameReady);
+    // Only the marker exists so far. Keep the grow call aligned without
+    // touching the potentially out-of-bounds full frame.
+    assembler.sub(asmjit::x86::rsp, ENTRY_CHECK_FRAME_SIZE - sizeof(uint64_t));
+    assembler.mov(asmjit::x86::rax, ENTRY_CHECK_ADJUSTED_SIZE);
+    assembler.mov(asmjit::x86::r11,
+        reinterpret_cast<uintptr_t>(globalContext.GetRuntimeBindings().GetStackGrowStub()));
+    assembler.call(asmjit::x86::r11);
+    // This runtime stub never enters a saferegion or collects. Heap leaves
+    // remain owned by the caller; only incoming stack addresses need fixing.
+    // In particular, supplementary base 1 is not published as a GC root.
+    auto roots = globalContext.IsStackGrowthEnabled()
+        ? CollectEntryStackRoots(function, placement) : FunctionMetadata::Roots{};
+    context.GetMetadata().RecordSafepoint(static_cast<uint32_t>(assembler.offset() - sizeof(uint32_t)),
+        0, {}, roots.registers, std::move(roots.slots), 0, {});
+    assembler.add(asmjit::x86::rsp, ENTRY_CHECK_FRAME_SIZE - sizeof(uint64_t));
+    assembler.bind(frameReady);
     if (size > sizeof(uint64_t)) {
         assembler.sub(asmjit::x86::rsp, size - sizeof(uint64_t));
     }
@@ -145,30 +199,12 @@ void CompileFunction::MakeEpilogue(FunctionContext& context, const ParameterPlac
 {
     auto& assembler = context.GetAssembler();
     assembler.bind(context.GetEpilogueLabel());
-    SaveReturnValue(context, placement);
+    context.GetFunctionAbiEmitter().SaveReturn(placement);
     assembler.mov(asmjit::x86::rsp, asmjit::x86::rbp);
     assembler.pop(asmjit::x86::rbp);
     assembler.ret();
 }
 
-void CompileFunction::SaveReturnValue(FunctionContext& context, const ParameterPlacement& placement) const
-{
-    auto type = function.GetReturnType();
-    if (type->IsUnit() || type->IsVoid() || type->IsNothing()) {
-        return;
-    }
-    // SupportedSignature rejects indirect returns for non-Unit results before
-    // compilation, so the ABI placement always carries a return location here.
-    JIT_ASSERT(!placement.indirectReturn && placement.returnLocation.has_value(),
-        "function return uses the supported ABI placement");
-    auto result = function.GetReturnValue();
-    JIT_ASSERT(result != nullptr, "function has a return value");
-    const auto id = context.GetValueNumeration().RequireId(result);
-    const auto slot = context.GetRegisterAllocation().GetAllocationSlot(id);
-    JIT_ASSERT(slot && TypeUtils::TypeWidth(*type) && type->GetTypeKind() != CHIR::Type::TYPE_FLOAT16,
-        "function return value has a supported scalar stack slot");
-    MemoryUtils::Move(context, *placement.returnLocation, Location::Stack(*slot), *type, asmjit::x86::rax);
-}
 
 
 void CompileFunction::Compile(FunctionContext& context) const
@@ -176,9 +212,9 @@ void CompileFunction::Compile(FunctionContext& context) const
     const auto placements = SystemVCallingConvention::GetNativeParameterPlacement(function);
     // Runtime metadata discovery reads a relative descriptor pointer here.
     context.GetAssembler().embedUInt32(0);
-    MakePrologue(context);
-    SaveParameters(context, placements);
-    SaveHiddenTypeInfo(context, placements);
+    MakePrologue(context, placements);
+    context.GetMemoryEmitter().InitializeFrame();
+    context.GetFunctionAbiEmitter().SaveIncoming(placements);
     auto& assembler = context.GetAssembler();
     assembler.jmp(context.GetBlockLabel(function.GetBody()->GetEntryBlock()));
     for (auto block : function.GetBody()->GetBlocks()) {
@@ -187,52 +223,5 @@ void CompileFunction::Compile(FunctionContext& context) const
     MakeEpilogue(context, placements);
 }
 
-void CompileFunction::SaveParameters(FunctionContext& context, const ParameterPlacement& placements) const
-{
-    for (auto parameter : function.GetParams()) {
-        SaveParameter(context, placements, parameter);
-    }
-}
-
-void CompileFunction::SaveParameter(FunctionContext& context, const ParameterPlacement& placements,
-    const CHIR::Parameter* parameter) const
-{
-    auto type = parameter->GetType();
-    const auto id = context.GetValueNumeration().RequireId(parameter);
-    const auto& destination = context.GetRegisterAllocation().GetLocation(id);
-    const auto& source = placements.locations.at(parameter);
-    MemoryUtils::Move(context, destination, source, *type, asmjit::x86::rax);
-}
-
-void CompileFunction::SaveHiddenTypeInfo(FunctionContext& context, const ParameterPlacement& placements) const
-{
-    // Hidden type information follows generic, outer and this type order in the frame.
-    size_t hiddenIndex = 0;
-    for (const auto& location : placements.genericTypeInfoLocations) {
-        SaveHiddenTypeInfoLocation(context, location, hiddenIndex++);
-    }
-    if (placements.outerTypeInfoLocation) {
-        SaveHiddenTypeInfoLocation(context, *placements.outerTypeInfoLocation, hiddenIndex++);
-    }
-    if (placements.thisTypeInfoLocation) {
-        SaveHiddenTypeInfoLocation(context, *placements.thisTypeInfoLocation, hiddenIndex++);
-    }
-}
-
-void CompileFunction::SaveHiddenTypeInfoLocation(FunctionContext& context, const Location& location, size_t index) const
-{
-    const auto offset = context.GetHiddenTypeInfoOffset(index);
-    auto& a = context.GetAssembler();
-    if (auto reg = location.AsGpRegister()) {
-        const auto source = RegisterUtils::Get64BitRegister(reg->type);
-        a.mov(asmjit::x86::qword_ptr(asmjit::x86::rbp, offset), source);
-        return;
-    }
-    auto stack = location.AsIncomingStack();
-    JIT_ASSERT(stack != nullptr, "hidden type information arrives in a register or on the stack");
-    const auto source = StackFrameUtils::GetIncomingArgumentOffset(stack->index);
-    a.mov(asmjit::x86::rax, asmjit::x86::qword_ptr(asmjit::x86::rbp, source));
-    a.mov(asmjit::x86::qword_ptr(asmjit::x86::rbp, offset), asmjit::x86::rax);
-}
 
 } // namespace Cangjie::JIT::X86_64

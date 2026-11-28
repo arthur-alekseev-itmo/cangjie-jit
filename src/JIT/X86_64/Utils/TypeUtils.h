@@ -16,6 +16,7 @@ class Type;
 namespace Cangjie::JIT::X86_64 {
 class TypeUtils final {
 public:
+    static const CHIR::Type& StripRefs(const CHIR::Type& type) noexcept;
     static size_t IntegerWidth(const CHIR::Type& type) noexcept;
     static size_t TypeWidth(const CHIR::Type& type) noexcept;
     static bool IsFloating(const CHIR::Type& type) noexcept;

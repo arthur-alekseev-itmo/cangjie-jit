@@ -13,6 +13,8 @@
 
 namespace Cangjie::CHIR { class Block; }
 
+namespace MapleRuntime { class TypeInfo; }
+
 namespace Cangjie::JIT::X86_64 {
 class FunctionContext;
 
@@ -22,7 +24,7 @@ public:
     void Emit(const CHIR::Block& block, size_t callStart, size_t callEnd);
 
 private:
-    std::vector<uintptr_t> GetExceptionTypes(const CHIR::Block& block);
+    std::vector<MapleRuntime::TypeInfo*> GetExceptionTypes(const CHIR::Block& block);
     FunctionContext& context;
 };
 } // namespace Cangjie::JIT::X86_64

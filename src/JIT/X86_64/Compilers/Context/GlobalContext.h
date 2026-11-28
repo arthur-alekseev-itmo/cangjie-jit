@@ -14,6 +14,7 @@
 #include "../../LazyCalls/FunctionRegistry.h"
 #include "../../LazyCalls/FunctionResolver.h"
 #include "../../LazyCalls/LazyCallSiteRegistry.h"
+#include "../../Utils/TypeLayouts.h"
 #include "cangjie/CHIR/IR/CHIRBuilder.h"
 #include "cangjie/CHIR/IR/CHIRContext.h"
 
@@ -54,6 +55,11 @@ public:
         return chirBuilder;
     }
 
+    TypeLayouts& GetTypeLayouts() noexcept
+    {
+        return typeLayouts;
+    }
+
 
     StringLiteralPool& GetStringLiteralPool() noexcept
     {
@@ -92,6 +98,7 @@ private:
     JitRuntime& jitRuntime;
     CHIR::CHIRContext chirContext;
     CHIR::CHIRBuilder chirBuilder{chirContext};
+    TypeLayouts typeLayouts{chirBuilder};
     asmjit::JitAllocator::CreateParams allocatorParams;
     asmjit::JitRuntime runtime;
     FunctionRegistry functionRegistry;

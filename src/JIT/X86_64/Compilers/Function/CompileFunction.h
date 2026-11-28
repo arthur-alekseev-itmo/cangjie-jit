@@ -11,14 +11,11 @@
 
 namespace Cangjie::CHIR {
 class Function;
-class Parameter;
-class Type;
 }
 
 namespace Cangjie::JIT::X86_64 {
 class FunctionContext;
 class GlobalContext;
-class Location;
 struct ParameterPlacement;
 
 
@@ -35,14 +32,8 @@ private:
 
     CodeAddress AllocateCode(FunctionContext& context) const;
     void PrintDebugInfo(const FunctionContext& context) const;
-    void MakePrologue(FunctionContext& context) const;
+    void MakePrologue(FunctionContext& context, const ParameterPlacement& placement) const;
     void MakeEpilogue(FunctionContext& context, const ParameterPlacement& placement) const;
-    void SaveReturnValue(FunctionContext& context, const ParameterPlacement& placement) const;
-    void SaveParameters(FunctionContext& context, const ParameterPlacement& placements) const;
-    void SaveParameter(FunctionContext& context, const ParameterPlacement& placements,
-        const CHIR::Parameter* parameter) const;
-    void SaveHiddenTypeInfo(FunctionContext& context, const ParameterPlacement& placements) const;
-    void SaveHiddenTypeInfoLocation(FunctionContext& context, const Location& location, size_t index) const;
 
     GlobalContext& globalContext;
     const CHIR::Function& function;

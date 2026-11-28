@@ -15,7 +15,7 @@
 
 #include "cangjie/CHIR/IR/Type/Type.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
-
+#include "cangjie/Utils/ProfileRecorder.h"
 #include "cangjie/CHIR/IR/Package.h"
 #include "cangjie/Mangle/MangleUtils.h"
 
@@ -47,6 +47,7 @@ Result<void, RuntimeError> X86_64Compiler::Close() const
 
 void X86_64Compiler::Run(const CHIR::Package& package, std::ostream& output) const
 {
+    Cangjie::Utils::ProfileRecorder recorder("JIT", "Run");
     if (closed) {
         ReportError(output, "JIT: compiler is closed");
         return;

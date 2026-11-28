@@ -46,10 +46,10 @@ JIT_RUNTIME_FUNCTION(PostThrowException, void*, "CJ_MCC_PostThrowException", tru
 JIT_RUNTIME_FUNCTION(CangjieToNativeStub, void*, "CJ_MCC_C2NStub", true)
 
 // Looks up type information by mangled name.
-JIT_RUNTIME_FUNCTION(TypeByName, void*, "CJ_MCC_GetTypeByMangledName", true)
+JIT_RUNTIME_FUNCTION(TypeByName, TypeInfoLookupFunction, "CJ_MCC_GetTypeByMangledName", true)
 
 // Retrieves or creates type information.
-JIT_RUNTIME_FUNCTION(CreateTypeInfo, void*, "CJ_MCC_GetOrCreateTypeInfo", true)
+JIT_RUNTIME_FUNCTION(CreateTypeInfo, TypeInfoCreationFunction, "CJ_MCC_GetOrCreateTypeInfo", true)
 
 // Removes a local finalizer.
 JIT_RUNTIME_FUNCTION(RemoveLocalFinalizer, void*, "CJ_MCC_RemoveLocalFinalizer", true)
@@ -98,3 +98,21 @@ JIT_RUNTIME_FUNCTION(EndLocalRegion, void*, "CJ_MCC_EndLocalRegion", true)
 
 // Retrieves the instance size from type information.
 JIT_RUNTIME_FUNCTION(TypeInstanceSize, void*, "_ZNK12MapleRuntime8TypeInfo15GetInstanceSizeEv", true)
+
+// Reads a managed object field through the runtime read barrier.
+JIT_RUNTIME_FUNCTION(ReadRefField, void*, "CJ_MCC_ReadRefField", true)
+
+// Reads a global reference through the runtime read barrier.
+JIT_RUNTIME_FUNCTION(ReadStaticRef, void*, "CJ_MCC_ReadStaticRef", true)
+
+// Writes a managed object field through the runtime write barrier.
+JIT_RUNTIME_FUNCTION(WriteRefField, void*, "CJ_MCC_WriteRefField", true)
+
+// Writes a global reference through the runtime write barrier.
+JIT_RUNTIME_FUNCTION(WriteStaticRef, void*, "CJ_MCC_WriteStaticRef", true)
+
+// Writes a field whose owner may belong to a local allocation region.
+JIT_RUNTIME_FUNCTION(MaybeLocalWriteRef, void*, "CJ_MCC_MaybeLocalWriteRef", true)
+
+// Grows the managed stack or throws stack overflow; preserves incoming registers.
+JIT_RUNTIME_FUNCTION(StackGrowStub, void*, "CJ_MCC_StackGrowStub", true)

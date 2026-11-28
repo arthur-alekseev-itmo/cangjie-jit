@@ -40,7 +40,7 @@ void FunctionMetadata::RecordSafepoint(uint32_t pc, uint32_t gcRegisters, std::v
         Roots{stackRegisters, std::move(stackSlots)}, line, std::move(derived)});
 }
 
-size_t FunctionMetadata::RecordLandingPad(uint32_t offset, std::vector<uintptr_t> catchTypes)
+size_t FunctionMetadata::RecordLandingPad(uint32_t offset, std::vector<MapleRuntime::TypeInfo*> catchTypes)
 {
     landingPads.push_back({offset, std::move(catchTypes)});
     return landingPads.size() - 1;
@@ -246,7 +246,7 @@ FunctionMetadata::EncodedBytes FunctionMetadata::EncodeStackMap(std::vector<Safe
 FunctionMetadata::EncodedBytes FunctionMetadata::EncodeExceptionTable(const std::vector<CallSite>& sites) const
 {
     std::vector<uint8_t> eh, callTable, actions;
-    std::vector<uintptr_t> types;
+    std::vector<MapleRuntime::TypeInfo*> types;
     for (const auto& site : sites) {
         const auto& [offset, catches] = landingPads[site.landingPad];
         uint64_t action = catches.empty() ? 0 : actions.size() + 1;
@@ -270,7 +270,7 @@ FunctionMetadata::EncodedBytes FunctionMetadata::EncodeExceptionTable(const std:
         tail.insert(tail.end(), callTable.begin(), callTable.end());
         tail.insert(tail.end(), actions.begin(), actions.end());
         for (auto it = types.rbegin(); it != types.rend(); ++it) {
-            BinaryUtils::AppendU64LE(tail, static_cast<uint64_t>(*it));
+            BinaryUtils::AppendU64LE(tail, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(*it)));
         }
         BinaryUtils::AppendULEB128(eh, tail.size());
         eh.insert(eh.end(), tail.begin(), tail.end());

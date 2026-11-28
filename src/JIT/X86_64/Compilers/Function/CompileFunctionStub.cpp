@@ -13,14 +13,17 @@
 #include <cstdlib>
 #include <optional>
 #include <vector>
+#include <algorithm>
+#include <map>
 
 #include "../Context/GlobalContext.h"
 #include "../../JitAssert.h"
 #include "../../../Runtime/FunctionMetadata.h"
 #include "../../../Runtime/RuntimeError.h"
 #include "../../Utils/StackFrameUtils.h"
-#include "../../Utils/TypeUtils.h"
 #include "../../Utils/SystemVCallingConvention.h"
+#include "../../RegisterAllocation/SafepointLiveness.h"
+#include "../../Utils/StructReference.h"
 #include "CompileFunction.h"
 #include "cangjie/CHIR/IR/Annotation.h"
 #include "cangjie/CHIR/IR/Type/Type.h"
@@ -30,6 +33,10 @@ namespace Cangjie::JIT::X86_64 {
 namespace {
 using namespace asmjit;
 using namespace asmjit::x86;
+
+constexpr size_t RESOLVER_SAVED_BYTES = 184;
+constexpr size_t FRAME_ALIGNMENT = 16;
+using BaseSlots = std::map<int32_t, StructReference>;
 
 
 CodeAddress Materialize(const CHIR::Function& function, void* context)
@@ -77,46 +84,61 @@ bool IsObjectReference(const CHIR::Type& type)
     return base && (base->IsClass() || base->IsRawArray() || base->IsBox());
 }
 
-// Collects the GC slots the resolver stub must report: reference arguments
-// live in the saved-register frame while the runtime resolves the callee.
-void CollectRootSlots(const CHIR::Function& function, std::vector<int32_t>& gcSlots)
+int32_t SavedArgumentOffset(const Location& location)
+{
+    if (auto reg = location.AsGpRegister()) {
+        JIT_ASSERT(reg->index < 6, "address arrives in an integer argument register");
+        return -16 - static_cast<int32_t>(reg->index * sizeof(uint64_t));
+    }
+    auto stack = location.AsIncomingStack();
+    JIT_ASSERT(stack, "address arrives in a register or on the stack");
+    return StackFrameUtils::GetIncomingArgumentOffset(stack->index);
+}
+
+size_t CollectRootSlots(GlobalContext& context, const CHIR::Function& function,
+    SafepointRoots& roots, BaseSlots& bases)
 {
     const auto placement = SystemVCallingConvention::GetNativeParameterPlacement(function);
-    // sret returns only pass through Unit/Nothing; other aggregates are unsupported.
-    JIT_ASSERT(placement.basePointerLocations.empty() && !placement.indirectReturn,
-        "lazily compiled callee needs no base pointer or indirect return");
-    const auto supported = [](const CHIR::Type& type) {
-        return type.IsInteger() || type.IsBoolean() || TypeUtils::IsFloating(type) ||
-            IsObjectReference(type);
-    };
-    auto result = placement.abiReturnType;
-    JIT_ASSERT(result && (result->IsVoid() || result->IsUnit() || result->IsNothing() || supported(*result)),
-        "lazily compiled callee has a supported return type");
+    std::map<int32_t, std::vector<int32_t>, std::greater<int32_t>> gc;
+    size_t usedBytes = RESOLVER_SAVED_BYTES;
     for (auto parameter : function.GetParams()) {
-        const auto& type = placement.abiParameterTypes.at(parameter);
-        const auto& location = placement.locations.at(parameter);
-        JIT_ASSERT(type && supported(*type), "lazily compiled callee has supported parameter types");
-        if (!IsObjectReference(*type)) {
-            continue;
-        }
-        if (auto reg = location.AsGpRegister()) {
-            JIT_ASSERT(reg->index < 6, "reference parameter arrives in an integer argument register");
-            gcSlots.push_back(-16 - static_cast<int32_t>(reg->index * 8));
-        } else {
-            auto stack = location.AsIncomingStack();
-            JIT_ASSERT(stack != nullptr, "reference parameter arrives in a register or on the stack");
-            gcSlots.push_back(StackFrameUtils::GetIncomingArgumentOffset(stack->index));
+        const auto type = placement.abiParameterTypes.at(parameter);
+        context.GetTypeLayouts().Get(*type);
+        if (auto base = placement.basePointerLocations.find(parameter);
+            base != placement.basePointerLocations.end()) {
+            const auto addressOffset = SavedArgumentOffset(placement.locations.at(parameter));
+            const auto baseOffset = -static_cast<int32_t>(usedBytes + sizeof(uint64_t));
+            const auto flagOffset = -static_cast<int32_t>(usedBytes + 2 * sizeof(uint64_t));
+            usedBytes += 2 * sizeof(uint64_t);
+            bases.emplace(SavedArgumentOffset(base->second),
+                StructReference(addressOffset, baseOffset, flagOffset));
+            gc[baseOffset].push_back(addressOffset);
+        } else if (type->IsStruct() || type->IsTuple()) {
+            roots.stackRoots.slots.push_back(SavedArgumentOffset(placement.locations.at(parameter)));
+        } else if (IsObjectReference(*type)) {
+            gc.try_emplace(SavedArgumentOffset(placement.locations.at(parameter)));
         }
     }
+    if (placement.sretLocation) {
+        roots.stackRoots.slots.push_back(SavedArgumentOffset(*placement.sretLocation));
+    }
+    std::sort(roots.stackRoots.slots.begin(), roots.stackRoots.slots.end(), std::greater<int32_t>());
+    for (auto& [offset, derived] : gc) {
+        roots.gcRoots.slots.push_back(offset);
+        roots.derivedRoots.push_back({0, std::move(derived)});
+    }
+    return (usedBytes + FRAME_ALIGNMENT - 1) / FRAME_ALIGNMENT * FRAME_ALIGNMENT;
 }
 
 class ResolverStubEmitter final {
 public:
-    explicit ResolverStubEmitter(Assembler& assembler) : a(assembler) {}
+    ResolverStubEmitter(Assembler& assembler, const BaseSlots& bases, size_t frameSize)
+        : a(assembler), bases(bases), frameSize(frameSize) {}
 
     void Emit(GlobalContext& context, FunctionRecord& record, uint32_t* safepoint)
     {
         SaveArguments();
+        CaptureBases();
         ResolveAndJump(context, record, safepoint);
     }
 
@@ -129,7 +151,7 @@ private:
         const auto marker = a.newLabel();
         a.call(marker);
         a.bind(marker);
-        a.sub(rsp, 184);
+        a.sub(rsp, frameSize - sizeof(uint64_t));
         a.mov(qword_ptr(rbp, -16), rdi);
         a.mov(qword_ptr(rbp, -24), rsi);
         a.mov(qword_ptr(rbp, -32), rdx);
@@ -146,9 +168,27 @@ private:
         a.movdqu(xmmword_ptr(rbp, -184), xmm7);
     }
 
+    // Normalize supplementary owners only after every original argument is saved.
+    void CaptureBases()
+    {
+        for (const auto& [offset, reference] : bases) {
+            a.mov(r10, qword_ptr(rbp, offset));
+            reference.CaptureBase(a, r10);
+        }
+    }
+
+    // Reconstruct relocated owners or the global sentinel without disturbing the target in R11.
+    void RestoreBases()
+    {
+        for (const auto& [offset, reference] : bases) {
+            reference.LoadAbiBase(a, r10);
+            a.mov(qword_ptr(rbp, offset), r10);
+        }
+    }
+
     void ResolveAndJump(GlobalContext& context, FunctionRecord& record, uint32_t* safepoint)
     {
-        const auto c2nStub = context.GetRuntimeBindings().GetNativeToCangjieStub();
+        const auto c2nStub = context.GetRuntimeBindings().GetCangjieToNativeStub();
 
         /// CJ_MCC_C2NStub(ResolveAndPatch, 0, context, record)  does  ResolveAndPatch(context, record)
         a.mov(rdi, reinterpret_cast<uintptr_t>(&context));
@@ -164,6 +204,7 @@ private:
         
         /// Restore arguments, tailcall to compiled function
         a.mov(r11, rax);
+        RestoreBases();
         a.mov(rdi, qword_ptr(rbp, -16));
         a.mov(rsi, qword_ptr(rbp, -24));
         a.mov(rdx, qword_ptr(rbp, -32));
@@ -184,17 +225,23 @@ private:
     }
 
     Assembler& a;
+    const BaseSlots& bases;
+    size_t frameSize;
 };
 
 void* EmitResolverStubMetadata(GlobalContext& context, CodeHolder& code, Assembler& assembler,
-    uint32_t safepoint, std::vector<int32_t> gcSlots)
+    uint32_t safepoint, uint32_t frameSize, SafepointRoots roots)
 {
     auto& runtime = context.GetRuntime();
     const auto offset = assembler.offset();
     const auto codeSize = static_cast<uint32_t>(offset - 4);
     FunctionMetadata metadata(context.IsStackGrowthEnabled());
-    metadata.RecordFrame(192, {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX});
-    metadata.RecordSafepoint(safepoint, 0, std::move(gcSlots), 0, {}, 0, {});
+    metadata.RecordFrame(frameSize, {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX});
+    if (!context.IsStackGrowthEnabled()) {
+        roots.stackRoots = {};
+    }
+    metadata.RecordSafepoint(safepoint, 0, std::move(roots.gcRoots.slots),
+        0, std::move(roots.stackRoots.slots), 0, std::move(roots.derivedRoots));
     const auto provisional = metadata.Serialize(0x20000000, 0x10000000, codeSize);
     JIT_ASSERT(assembler.align(AlignMode::kData, 4) == kErrorOk, "resolver stub metadata is aligned");
     const auto metadataOffset = assembler.offset();
@@ -220,7 +267,8 @@ void* EmitResolverStubMetadata(GlobalContext& context, CodeHolder& code, Assembl
     return allocation;
 }
 
-void* MakeResolverStub(GlobalContext& context, FunctionRecord& record, std::vector<int32_t> gcSlots)
+void* MakeResolverStub(GlobalContext& context, FunctionRecord& record, SafepointRoots roots,
+    const BaseSlots& bases, size_t frameSize)
 {
     auto& runtime = context.GetRuntime();
     CodeHolder code;
@@ -231,8 +279,9 @@ void* MakeResolverStub(GlobalContext& context, FunctionRecord& record, std::vect
     context.GetLogger().LogResolverStubEmission(code, record.GetFunction().GetIdentifier());
 
     uint32_t safepoint = 0;
-    ResolverStubEmitter(assembler).Emit(context, record, &safepoint);
-    return EmitResolverStubMetadata(context, code, assembler, safepoint, std::move(gcSlots));
+    ResolverStubEmitter(assembler, bases, frameSize).Emit(context, record, &safepoint);
+    return EmitResolverStubMetadata(context, code, assembler, safepoint,
+        static_cast<uint32_t>(frameSize), std::move(roots));
 }
 } // namespace
 
@@ -244,9 +293,10 @@ CodeAddress CompileFunctionStub::Compile(GlobalContext& context, const CHIR::Fun
     if (record.GetEntryStub() != 0) {
         return record.GetEntryStub();
     }
-    std::vector<int32_t> gcSlots;
-    CollectRootSlots(*function, gcSlots);
-    void* allocation = MakeResolverStub(context, record, std::move(gcSlots));
+    SafepointRoots roots{};
+    BaseSlots bases;
+    const auto frameSize = CollectRootSlots(context, *function, roots, bases);
+    void* allocation = MakeResolverStub(context, record, std::move(roots), bases, frameSize);
     const auto entry = reinterpret_cast<CodeAddress>(allocation) + 4;
     record.Initialize(entry);
     context.GetLogger().LogResolverStubCreated(function->GetIdentifier(), entry);

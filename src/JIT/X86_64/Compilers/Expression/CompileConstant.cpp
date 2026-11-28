@@ -62,6 +62,43 @@ uintptr_t GetGlobalAddress(FunctionContext& context, const CHIR::Value& value)
     Require(resolved);
     return reinterpret_cast<uintptr_t>(resolved.Value());
 }
+
+void MaterializeString(FunctionContext& context, const CHIR::StringLiteral& literal, const CHIR::Value& result)
+{
+    // The pool owns the native String record and its immortal RawArray for the JIT's lifetime.
+    const auto address = context.GetGlobalContext().GetStringLiteralPool().GetOrCreate(literal.GetVal());
+    const auto& layout = context.GetGlobalContext().GetTypeLayouts().Get(*result.GetType());
+    JIT_ASSERT(result.GetType()->IsStruct() && layout.size == 2 * sizeof(uint64_t),
+        "string literal layout matches the native pool record");
+    context.GetMemoryEmitter().PrepareResult(result);
+    context.GetMemoryEmitter().LoadAddress(result, asmjit::x86::rcx);
+    auto& assembler = context.GetAssembler();
+    for (size_t offset = 0; offset < layout.size; offset += sizeof(uint64_t)) {
+        uint64_t word;
+        std::memcpy(&word, static_cast<const uint8_t*>(address) + offset, sizeof(word));
+        assembler.mov(asmjit::x86::rax, asmjit::imm(word));
+        assembler.mov(asmjit::x86::qword_ptr(asmjit::x86::rcx, static_cast<int32_t>(offset)), asmjit::x86::rax);
+    }
+}
+
+void CopyReferenceBase(FunctionContext& context, const CHIR::Value& result, const CHIR::Value& source)
+{
+    const auto& numeration = context.GetValueNumeration();
+    const auto& allocation = context.GetRegisterAllocation();
+    const auto target = allocation.GetStructReference(numeration.RequireId(&result));
+    if (!target) {
+        return;
+    }
+    if (source.IsGlobalVar()) {
+        context.GetAssembler().mov(asmjit::x86::rax, 1);
+        target->CaptureBase(context.GetAssembler(), asmjit::x86::rax);
+        return;
+    }
+    const auto sourceId = numeration.GetId(&source);
+    const auto original = sourceId ? allocation.GetStructReference(*sourceId) : nullptr;
+    JIT_ASSERT(original, "reference constant preserves its source owner");
+    target->CopyBase(context.GetAssembler(), *original);
+}
 } // namespace
 
 void CompileConstant::Compile(FunctionContext& context, const CHIR::Constant& expression)
@@ -74,6 +111,10 @@ void CompileConstant::Compile(FunctionContext& context, const CHIR::Constant& ex
         MemoryUtils::StoreConstant(context, 0, *destination, *result->GetType(), asmjit::x86::rax);
         return;
     }
+    if (value->IsStringLiteral()) {
+        MaterializeString(context, static_cast<const CHIR::StringLiteral&>(*value), *result);
+        return;
+    }
     if (value->IsLiteral()) {
         const auto bits = GetLiteralBits(static_cast<const CHIR::LiteralValue&>(*value));
         MemoryUtils::StoreConstant(context, bits, *destination, *result->GetType(), asmjit::x86::rax);
@@ -82,9 +123,17 @@ void CompileConstant::Compile(FunctionContext& context, const CHIR::Constant& ex
     if (value->IsGlobalVar()) {
         const auto address = GetGlobalAddress(context, *value);
         MemoryUtils::StoreConstant(context, address, *destination, *result->GetType(), asmjit::x86::rax);
+        CopyReferenceBase(context, *result, *value);
+        return;
+    }
+    if (result->GetType()->IsStruct() || result->GetType()->IsTuple()) {
+        context.GetMemoryEmitter().Copy(*result->GetType(), *result, *value, expression);
         return;
     }
     auto source = context.GetValueLocation(value);
     MemoryUtils::Move(context, *destination, *source, *result->GetType(), asmjit::x86::r11);
+    if (result->GetType()->IsRef()) {
+        CopyReferenceBase(context, *result, *value);
+    }
 }
 } // namespace Cangjie::JIT::X86_64

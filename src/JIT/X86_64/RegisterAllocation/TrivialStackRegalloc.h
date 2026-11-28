@@ -14,7 +14,8 @@ namespace Cangjie::JIT::X86_64 {
 class TrivialStackRegalloc final : public RegisterAllocator {
 public:
     RegisterAllocation Allocate(
-        const ValueNumeration& numeration, const InterferenceGraph& interferenceGraph) const override;
+        const CHIR::Function& function, TypeLayouts& layouts, const ValueNumeration& numeration,
+        const InterferenceGraph& interferenceGraph) const override;
 };
 
 } // namespace Cangjie::JIT::X86_64

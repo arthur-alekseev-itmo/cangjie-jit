@@ -40,7 +40,7 @@ class Logger final {
 public:
     static constexpr DebugConfig DefaultConfig() noexcept
     {
-        return {FuncPrintMode::ASM, RuntimeLogMode::ON};
+        return {FuncPrintMode::NONE, RuntimeLogMode::OFF};
     }
 
     Logger() noexcept;
