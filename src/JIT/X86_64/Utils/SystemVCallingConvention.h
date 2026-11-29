@@ -24,12 +24,10 @@ class Function;
 namespace Cangjie::JIT::X86_64 {
 struct ParameterPlacement {
     std::unordered_map<const CHIR::Parameter*, Location> locations;
-    // Types used for native ABI classification.
     std::unordered_map<const CHIR::Parameter*, const CHIR::Type*> abiParameterTypes;
     const CHIR::Type* abiReturnType = nullptr;
     std::optional<Location> sretLocation;
     std::unordered_map<const CHIR::Parameter*, Location> basePointerLocations;
-    // In Function::GetGenericTypeParams() order, followed by outer and this type info.
     std::vector<Location> genericTypeInfoLocations;
     std::optional<Location> outerTypeInfoLocation;
     std::optional<Location> thisTypeInfoLocation;

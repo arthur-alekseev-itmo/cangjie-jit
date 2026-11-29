@@ -25,7 +25,6 @@ uint32_t StackFrameUtils::GetFrameSize(size_t slotCount) noexcept
 
 int32_t StackFrameUtils::GetSlotOffset(size_t slot, size_t slotCount) noexcept
 {
-    // The runtime uses the first slot below RBP to recover the function entry.
     JIT_ASSERT(slot < slotCount && slot + 2 < INT32_MAX_SLOTS, "stack slot is out of range");
     return -static_cast<int32_t>((slot + 2) * SLOT_SIZE);
 }

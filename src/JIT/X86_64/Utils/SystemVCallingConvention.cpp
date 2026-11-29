@@ -9,6 +9,7 @@
 #include "StackFrameUtils.h"
 
 #include <array>
+#include <utility>
 
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 #include "cangjie/CHIR/IR/Annotation.h"
@@ -63,69 +64,110 @@ bool HasIndirectReturn(const Type& type, bool isC)
     }
 }
 
-ParameterPlacement ComputePlacement(const CHIR::Function& function,
-    const CHIR::FuncType* functionType, size_t genericCount, bool isStatic, bool allowBasePointer)
+Location TryPlaceOnGpRegister(OperandWidth width, size_t& integerIndex, size_t& stackIndex)
 {
-    const bool isC = functionType->IsCFunc();
-    auto returnType = functionType->GetReturnType();
-    const auto parameterTypes = functionType->GetParamTypes();
-    const auto& parameters = function.GetParams();
-    size_t integerIndex = 0;
-    size_t simdIndex = 0;
-    size_t stackIndex = 0;
-    auto nextInteger = [&](OperandWidth width) {
-        if (integerIndex < INTEGER_REGISTERS.size()) {
-            const size_t index = integerIndex++;
-            return Location::GpRegister(index, INTEGER_REGISTERS[index], width);
-        }
+    if (integerIndex >= INTEGER_REGISTERS.size()) {
         return Location::IncomingStack(stackIndex++);
-    };
-    ParameterPlacement placement;
-    placement.abiReturnType = returnType;
-    placement.indirectReturn = HasIndirectReturn(*returnType, isC);
-    if (placement.indirectReturn) {
-        placement.sretLocation = nextInteger(OperandWidth::QWORD);
-    } else if (!returnType->IsVoid() && !(isC && (returnType->IsUnit() || returnType->IsNothing()))) {
-        if (Classify(*returnType, isC) == ArgumentClass::SIMD) {
-            placement.returnLocation = Location::SimdRegister(0, Width(*returnType));
-        } else {
-            placement.returnLocation = Location::GpRegister(0, GPRegisterType::RAX, Width(*returnType));
-        }
     }
+    const size_t index = integerIndex++;
+    return Location::GpRegister(index, INTEGER_REGISTERS[index], width);
+}
+
+Location TryPlaceOnSIMDRegister(OperandWidth width, size_t& simdIndex, size_t& stackIndex)
+{
+    if (simdIndex >= SIMD_REGISTER_COUNT) {
+        return Location::IncomingStack(stackIndex++);
+    }
+    return Location::SimdRegister(simdIndex++, width);
+}
+
+void PlaceResult(ParameterPlacement& placement, const Type& type, bool isC,
+    size_t& integerIndex, size_t& stackIndex)
+{
+    placement.abiReturnType = &type;
+    placement.indirectReturn = HasIndirectReturn(type, isC);
+    if (placement.indirectReturn) {
+        placement.sretLocation = TryPlaceOnGpRegister(OperandWidth::QWORD, integerIndex, stackIndex);
+        return;
+    }
+    if (type.IsVoid() || (isC && (type.IsUnit() || type.IsNothing()))) {
+        return;
+    }
+    if (Classify(type, isC) == ArgumentClass::SIMD) {
+        placement.returnLocation = Location::SimdRegister(0, Width(type));
+        return;
+    }
+    placement.returnLocation = Location::GpRegister(0, GPRegisterType::RAX, Width(type));
+}
+
+void PlaceExplicitParameters(ParameterPlacement& placement, const CHIR::Function& function,
+    const CHIR::FuncType& functionType, bool allowBasePointer,
+    size_t& integerIndex, size_t& simdIndex, size_t& stackIndex)
+{
+    const bool isC = functionType.IsCFunc();
+    const auto parameterTypes = functionType.GetParamTypes();
+    const auto& parameters = function.GetParams();
     placement.locations.reserve(parameters.size());
     placement.abiParameterTypes.reserve(parameters.size());
     for (size_t i = 0; i < parameters.size(); ++i) {
         auto parameter = parameters[i];
         auto type = parameterTypes[i];
         placement.abiParameterTypes.emplace(parameter, type);
-        if (Classify(*type, isC) == ArgumentClass::SIMD) {
-            const auto location = simdIndex < SIMD_REGISTER_COUNT
-                ? Location::SimdRegister(simdIndex++, Width(*type)) : Location::IncomingStack(stackIndex++);
-            placement.locations.emplace(parameter, location);
-        } else {
-            placement.locations.emplace(parameter, nextInteger(Width(*type)));
+        const auto location = Classify(*type, isC) == ArgumentClass::SIMD
+            ? TryPlaceOnSIMDRegister(Width(*type), simdIndex, stackIndex)
+            : TryPlaceOnGpRegister(Width(*type), integerIndex, stackIndex);
+        placement.locations.emplace(parameter, location);
+        if (isC || !allowBasePointer || !type->IsRef()) {
+            continue;
         }
-        if (!isC && allowBasePointer && type->IsRef()) {
-            const auto& args = type->GetTypeArgs();
-            if (!args.empty() && args[0] && (args[0]->IsStruct() || args[0]->IsTuple())) {
-                placement.basePointerLocations.emplace(parameter, nextInteger(OperandWidth::QWORD));
-            }
+        const auto& args = type->GetTypeArgs();
+        if (args.empty() || !args[0] || (!args[0]->IsStruct() && !args[0]->IsTuple())) {
+            continue;
         }
+        const auto resultLocation = TryPlaceOnGpRegister(OperandWidth::QWORD, integerIndex, stackIndex);
+        placement.basePointerLocations.emplace(parameter, resultLocation);
     }
-    if (!isC) {
-        placement.genericTypeInfoLocations.reserve(genericCount);
-        for (size_t i = 0; i < genericCount; ++i) {
-            placement.genericTypeInfoLocations.emplace_back(nextInteger(OperandWidth::QWORD));
-        }
-        if (function.GetParentCustomTypeDef()) {
-            placement.outerTypeInfoLocation = nextInteger(OperandWidth::QWORD);
-        }
-        if (isStatic) {
-            placement.thisTypeInfoLocation = nextInteger(OperandWidth::QWORD);
-        }
+}
+
+void PlaceHiddenTypeInfo(ParameterPlacement& placement, const CHIR::Function& function,
+    size_t genericCount, bool isStatic, bool isC, size_t& integerIndex, size_t& stackIndex)
+{
+    if (isC) {
+        return;
     }
+    placement.genericTypeInfoLocations.reserve(genericCount);
+
+    for (size_t i = 0; i < genericCount; ++i) {
+        const auto location = TryPlaceOnGpRegister(OperandWidth::QWORD, integerIndex, stackIndex);
+        placement.genericTypeInfoLocations.emplace_back(location);
+    }
+
+    if (function.GetParentCustomTypeDef()) {
+        placement.outerTypeInfoLocation = TryPlaceOnGpRegister(OperandWidth::QWORD, integerIndex, stackIndex);
+    }
+
+    if (isStatic) {
+        placement.thisTypeInfoLocation = TryPlaceOnGpRegister(OperandWidth::QWORD, integerIndex, stackIndex);
+    }
+}
+
+ParameterPlacement FinishPlacement(ParameterPlacement placement, size_t stackIndex)
+{
     placement.stackSize = StackFrameUtils::GetFrameSize(stackIndex);
     return placement;
+}
+
+ParameterPlacement ComputePlacement(const CHIR::Function& function,
+    const CHIR::FuncType* functionType, size_t genericCount, bool isStatic, bool allowBasePointer)
+{
+    size_t integerIndex = 0;
+    size_t simdIndex = 0;
+    size_t stackIndex = 0;
+    ParameterPlacement placement;
+    PlaceResult(placement, *functionType->GetReturnType(), functionType->IsCFunc(), integerIndex, stackIndex);
+    PlaceExplicitParameters(placement, function, *functionType, allowBasePointer, integerIndex, simdIndex, stackIndex);
+    PlaceHiddenTypeInfo(placement, function, genericCount, isStatic, functionType->IsCFunc(), integerIndex, stackIndex);
+    return FinishPlacement(std::move(placement), stackIndex);
 }
 } // namespace
 
