@@ -12,6 +12,7 @@
 #include "../Analysis/Liveness.h"
 #include "../RegisterAllocation/RegisterAllocation.h"
 #include "../Analysis/ValueNumeration.h"
+#include "../RuntimeMetadata/FunctionMetadata.h"
 
 namespace Cangjie::JIT::X86_64 {
 Logger::Logger() noexcept
@@ -75,6 +76,15 @@ void Logger::LogLiveness(std::string_view name, const Liveness& liveness, const 
     }
     std::cerr << "[JIT] liveness " << name << '\n';
     liveness.Dump(std::cerr, numeration);
+}
+
+void Logger::LogFunctionMetadata(std::string_view name, const FunctionMetadata& metadata) const
+{
+    if (!IsEnabled(FuncPrintMode::METADATA)) {
+        return;
+    }
+    std::cerr << "[JIT] function metadata " << name << '\n';
+    metadata.Dump(std::cerr);
 }
 
 void Logger::LogFunctionCreated(std::string_view name, uintptr_t entry, size_t codeSize, size_t frameSize,

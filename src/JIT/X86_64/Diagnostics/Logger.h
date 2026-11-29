@@ -16,17 +16,19 @@
 
 
 namespace Cangjie::JIT::X86_64 {
+class FunctionMetadata;
 class Liveness;
 class RegisterAllocation;
 class ValueNumeration;
 
-enum class FuncPrintMode : uint8_t {
+enum FuncPrintMode : uint8_t {
     NONE = 0,
     ASM = 1 << 0,
     ENTRY = 1 << 1,
     REGALLOC = 1 << 2,
     LIVENESS = 1 << 3,
-    ALL = 0b1111,
+    METADATA = 1 << 4,
+    ALL = 0b11111,
 };
 
 enum class RuntimeLogMode : uint8_t { OFF, ON };
@@ -40,7 +42,9 @@ class Logger final {
 public:
     static constexpr DebugConfig DefaultConfig() noexcept
     {
-        return {FuncPrintMode::NONE, RuntimeLogMode::OFF};
+        return {
+            .func_print_mode = (FuncPrintMode)(FuncPrintMode::ASM | FuncPrintMode::METADATA),
+            .runtime_log_mode = RuntimeLogMode::OFF};
     }
 
     Logger() noexcept;
@@ -52,6 +56,7 @@ public:
         std::string_view name, const ValueNumeration& numeration, const RegisterAllocation& allocation) const;
     void LogResolverStubEmission(asmjit::CodeHolder& code, std::string_view name);
     void LogLiveness(std::string_view name, const Liveness& liveness, const ValueNumeration& numeration) const;
+    void LogFunctionMetadata(std::string_view name, const FunctionMetadata& metadata) const;
     void LogFunctionCreated(std::string_view name, uintptr_t entry, size_t codeSize, size_t frameSize,
         uintptr_t metadata, size_t metadataSize) const;
     void LogResolverStubCreated(std::string_view name, uintptr_t entry) const;

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <array>
 #include <cstdint>
+#include <iosfwd>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,6 +31,7 @@ public:
     struct Roots {
         uint32_t registers = 0;
         std::vector<int32_t> slots;
+        void Dump(std::ostream& output) const;
     };
     using DerivedRoots = std::vector<Roots>;
 
@@ -56,6 +58,7 @@ public:
     // Serialize writes the descriptor at metadataAddress and the prefix at
     // codeAddress - 4; the host keeps both allocations alive for the code lifetime.
     EncodedMetadata Serialize(uintptr_t metadataAddress, uintptr_t codeAddress, uint32_t codeSize) const;
+    void Dump(std::ostream& output) const;
 
 private:
     struct Safepoint {
@@ -64,11 +67,13 @@ private:
         Roots stackRoots;
         uint32_t line;
         DerivedRoots derivedRoots;
+        void Dump(std::ostream& output) const;
     };
     struct CallSite {
         uint32_t start;
         uint32_t length;
         size_t landingPad;
+        void Dump(std::ostream& output) const;
     };
     using EncodedBytes = std::vector<uint8_t>;
     using EncodedPrefix = std::array<uint8_t, 4>;
@@ -79,6 +84,7 @@ private:
     struct LandingPad {
         uint32_t offset;
         std::vector<MapleRuntime::TypeInfo*> catchTypes;
+        void Dump(std::ostream& output) const;
     };
 
     EncodedPrefix EncodePrefix(

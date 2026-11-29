@@ -150,6 +150,7 @@ CodeAddress CompileFunction::Publish(FunctionContext& context) const
         base, context.GetCode().codeSize(), context.GetLazyCallSites());
     globalContext.GetLogger().LogFunctionCreated(function.GetIdentifier(), base + PREFIX_SIZE, codeSize,
         frameSize, base + metadataOffset, metadata.descriptor.size());
+    globalContext.GetLogger().LogFunctionMetadata(function.GetIdentifier(), context.GetMetadata());
     return base + PREFIX_SIZE;
 }
 

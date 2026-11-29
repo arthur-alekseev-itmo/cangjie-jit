@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <ostream>
 
 
 namespace Cangjie::JIT::X86_64 {
@@ -26,6 +27,66 @@ void WriteStackMapVarUInt(BinaryUtils::BitWriter& writer, uint32_t value)
     writer.WriteBits(value, width);
 }
 }
+
+void FunctionMetadata::Roots::Dump(std::ostream& output) const
+{
+    output << "registers=" << registers << " slots=[";
+    for (const auto slot : slots) {
+        output << ' ' << slot;
+    }
+    output << " ]";
+}
+
+void FunctionMetadata::Safepoint::Dump(std::ostream& output) const
+{
+    output << "Safepoint(pc=" << pc << ", line=" << line << ")\n  gc: ";
+    gcRoots.Dump(output);
+    output << "\n  stack: ";
+    stackRoots.Dump(output);
+    output << "\n  derived:\n";
+    for (const auto& roots : derivedRoots) {
+        output << "    ";
+        roots.Dump(output);
+        output << '\n';
+    }
+}
+
+void FunctionMetadata::LandingPad::Dump(std::ostream& output) const
+{
+    output << "LandingPad(offset=" << offset << ", catchTypes=[";
+    for (const auto* type : catchTypes) {
+        output << ' ' << static_cast<const void*>(type);
+    }
+    output << " ])\n";
+}
+
+void FunctionMetadata::CallSite::Dump(std::ostream& output) const
+{
+    output << "CallSite(start=" << start << ", length=" << length << ", landingPad=" << landingPad << ")\n";
+}
+
+void FunctionMetadata::Dump(std::ostream& output) const
+{
+    output << "FunctionMetadata(name=" << name << ", directory=" << directory << ", filename=" << filename
+           << ", stackGrowth=" << stackGrowth << ", hasFrame=" << hasFrame << ", frameSize=" << frameSize
+           << ", savedOffsets=[";
+    for (const auto offset : savedOffsets) {
+        output << ' ' << offset;
+    }
+    output << " ])\nSafepoints:\n";
+    for (const auto& point : safepoints) {
+        point.Dump(output);
+    }
+    output << "Landing pads:\n";
+    for (const auto& pad : landingPads) {
+        pad.Dump(output);
+    }
+    output << "Call sites:\n";
+    for (const auto& site : callSites) {
+        site.Dump(output);
+    }
+}
+
 void FunctionMetadata::RecordFrame(uint32_t size, const std::array<uint32_t, 5>& offsets)
 {
     frameSize = size;
