@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <limits>
 
-#include "../Utils/StackFrameUtils.h"
+#include "../Machine/StackFrameUtils.h"
 
 #include "../JitAssert.h"
 namespace Cangjie::JIT::X86_64 {

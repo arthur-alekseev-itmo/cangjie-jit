@@ -20,12 +20,18 @@ if(CANGJIE_JIT_X86_64)
     file(GLOB JIT_X86_64_SRC CONFIGURE_DEPENDS
         Runtime/*.cpp
         X86_64/*.cpp
-        X86_64/Compilers/Function/*.cpp
-        X86_64/Compilers/Expression/*.cpp
-        X86_64/Compilers/Context/*.cpp
+        X86_64/ABI/*.cpp
+        X86_64/Analysis/*.cpp
+        X86_64/Codegen/Expression/*.cpp
+        X86_64/Codegen/Function/*.cpp
+        X86_64/Context/*.cpp
+        X86_64/Diagnostics/*.cpp
         X86_64/LazyCalls/*.cpp
+        X86_64/Machine/*.cpp
+        X86_64/Memory/*.cpp
         X86_64/RegisterAllocation/*.cpp
-        X86_64/Utils/*.cpp)
+        X86_64/RuntimeMetadata/*.cpp
+        X86_64/Types/*.cpp)
     add_library(CangjieJIT STATIC ${JIT_X86_64_SRC})
     find_path(CANGJIE_RUNTIME_INCLUDE_DIR Cangjie.h
         HINTS "$ENV{CANGJIE_HOME}/include"

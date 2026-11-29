@@ -6,8 +6,8 @@
 
 #include "X86_64Compiler.h"
 
-#include "Compilers/Function/CompileFunction.h"
-#include "Compilers/Context/GlobalContext.h"
+#include "Codegen/Function/CompileFunction.h"
+#include "Context/GlobalContext.h"
 #include <Cangjie.h>
 #include <cstring>
 #include <iostream>

@@ -13,10 +13,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../Location.h"
-#include "ValueNumeration.h"
-#include "../Utils/StructReference.h"
-#include "../Utils/TypeLayouts.h"
+#include "../Machine/Location.h"
+#include "../Analysis/ValueNumeration.h"
+#include "../Memory/StructReference.h"
+#include "../Types/TypeLayouts.h"
 
 namespace Cangjie::CHIR {
 class Expression;

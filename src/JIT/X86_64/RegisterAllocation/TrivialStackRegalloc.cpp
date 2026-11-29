@@ -10,13 +10,13 @@
 #include <vector>
 
 #include "../JitAssert.h"
-#include "InterferenceGraph.h"
-#include "../Utils/StackFrameUtils.h"
-#include "../Utils/SystemVCallingConvention.h"
-#include "../Utils/TypeLayouts.h"
-#include "../Compilers/Context/FunctionAbiEmitter.h"
+#include "../Analysis/InterferenceGraph.h"
+#include "../Machine/StackFrameUtils.h"
+#include "../ABI/SystemVCallingConvention.h"
+#include "../Types/TypeLayouts.h"
+#include "../ABI/CallBoxing.h"
 #include "cangjie/CHIR/IR/Type/Type.h"
-#include "ValueNumeration.h"
+#include "../Analysis/ValueNumeration.h"
 #include "cangjie/CHIR/IR/Expression/Expression.h"
 #include "cangjie/CHIR/IR/Value/Value.h"
 
@@ -80,7 +80,7 @@ RegisterAllocation TrivialStackRegalloc::Allocate(
     }
     RegisterAllocation allocation(std::move(locations), frame.GetStackSlotCount(), std::move(valueObjects),
         std::move(allocationObjects), sretSlot, std::move(structReferences));
-    FunctionAbiEmitter::ReserveCallStorage(allocation, numeration);
+    CallBoxing::ReserveStorage(allocation, numeration);
     return allocation;
 }
 

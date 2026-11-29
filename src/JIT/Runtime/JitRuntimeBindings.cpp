@@ -5,7 +5,7 @@
 // See https://cangjie-lang.cn/pages/LICENSE for license information.
 
 #include "JitRuntimeBindings.h"
-#include "../X86_64/Compilers/Context/Logger.h"
+#include "../X86_64/Diagnostics/Logger.h"
 #include "../X86_64/JitAssert.h"
 
 #include <cstdio>
