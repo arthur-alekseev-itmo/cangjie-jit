@@ -49,9 +49,9 @@ bool IsManagedReference(const CHIR::Type& type)
 const CHIR::Type& Referent(const CHIR::Value& value)
 {
     auto type = value.GetType();
-    JIT_ASSERT(type && type->IsRef(), "memory location has a reference type");
+    JIT_CHECKED(type && type->IsRef());
     auto base = static_cast<const CHIR::RefType*>(type)->GetBaseType();
-    JIT_ASSERT(base, "memory location has a resolved referent");
+    JIT_CHECKED(base);
     return *base;
 }
 
@@ -80,14 +80,13 @@ Storage GetStorage(FunctionContext& context, const Operand& operand)
         return Storage::Interior;
     }
     const auto& type = Referent(operand.value);
-    JIT_ASSERT(type.IsClass() || type.IsRawArray() || type.IsBox(),
-        "address provenance requires an object or a saved interior base");
+    JIT_CHECKED(type.IsClass() || type.IsRawArray() || type.IsBox());
     return Storage::Managed;
 }
 
 int32_t Displacement(size_t offset)
 {
-    JIT_ASSERT(offset <= static_cast<size_t>(std::numeric_limits<int32_t>::max()), "field offset fits x86 displacement");
+    JIT_CHECKED(offset <= static_cast<size_t>(std::numeric_limits<int32_t>::max()));
     return static_cast<int32_t>(offset);
 }
 
@@ -300,8 +299,7 @@ void Transfer(FunctionContext& context, const CHIR::Type& type, const Operand& d
             LoadScalar(context, source, type);
             StoreScalar(context, destination, type);
         } else {
-            JIT_ASSERT(GetStorage(context, source) == Storage::Stack || GetStorage(context, destination) == Storage::Stack,
-                "reference transfer requires a materialized SSA source or stack destination");
+            JIT_CHECKED(GetStorage(context, source) == Storage::Stack || GetStorage(context, destination) == Storage::Stack);
             ReadReference(context, source, type, expression);
             WriteReference(context, destination, type, expression);
         }
@@ -313,7 +311,7 @@ void Transfer(FunctionContext& context, const CHIR::Type& type, const Operand& d
         CopyBytes(context, destination, source, layout.size);
         return;
     }
-    JIT_ASSERT(sourceStack || destinationStack, "heap aggregate copies require a materialized stack snapshot");
+    JIT_CHECKED(sourceStack || destinationStack);
     // Managed leaves are pointer-width, regardless of the containing aggregate's representation.
     const auto pointerType = context.GetGlobalContext().GetCHIRBuilder().GetUInt64Ty();
     size_t copied = 0;
@@ -334,7 +332,7 @@ void Transfer(FunctionContext& context, const CHIR::Type& type, const Operand& d
 void SetReferenceBase(FunctionContext& context, const CHIR::Value& result, const CHIR::Value& source)
 {
     const auto destination = Reference(context, result);
-    JIT_ASSERT(destination, "interior reference has preplanned owner state");
+    JIT_ASSERT(destination);
     if (const auto original = Reference(context, source)) {
         destination->CopyBase(context.GetAssembler(), *original);
         return;
@@ -348,7 +346,7 @@ void CompileReference(FunctionContext& context, const CHIR::Expression& expressi
     const FieldLayout& field)
 {
     auto result = expression.GetResult();
-    JIT_ASSERT(result && &Referent(*result) == field.type, "field reference has the exact instantiated field type");
+    JIT_ASSERT(result && &Referent(*result) == field.type);
     LoadOperandAddress(context, {base, field.offset}, x86::rax);
     MemoryUtils::MoveAddress(context, *context.GetValueLocation(result), RegisterUtils::ToLocation(x86::rax), x86::r11);
     SetReferenceBase(context, *result, base);
@@ -371,7 +369,7 @@ void CompileSnapshot(FunctionContext& context, const CHIR::Expression& expressio
         !context.GetGlobalContext().GetTypeLayouts().Get(type).referenceOffsets.empty();
     if (guard) {
         const auto object = allocation.GetValueObject(numeration.RequireId(&result));
-        JIT_ASSERT(object, "aggregate snapshot owns result storage");
+        JIT_ASSERT(object);
         LoadOperandAddress(context, source, x86::rsi);
         ExposeResult(context, result, *object);
         a.lea(x86::rcx, x86::ptr(x86::rax, Displacement(object->size)));
@@ -396,21 +394,21 @@ void CompileField(FunctionContext& context, const CHIR::Expression& expression, 
     const FieldLayout& field)
 {
     const auto result = expression.GetResult();
-    JIT_ASSERT(result && result->GetType() == field.type, "field load has the exact instantiated field type");
+    JIT_ASSERT(result && result->GetType() == field.type);
     CompileSnapshot(context, expression, *result, {base, field.offset});
 }
 
 void CompileStoreField(FunctionContext& context, const CHIR::Expression& expression, const CHIR::Value& base,
     const CHIR::Value& value, const FieldLayout& field)
 {
-    JIT_ASSERT(value.GetType() == field.type, "field store has the exact instantiated field type");
+    JIT_ASSERT(value.GetType() == field.type);
     Transfer(context, *field.type, {base, field.offset}, {value, 0, IsAggregate(*field.type)}, expression);
 }
 
 void CompileAllocate(FunctionContext& context, const CHIR::Allocate& expression)
 {
     const auto result = expression.GetResult();
-    JIT_ASSERT(result && &Referent(*result) == expression.GetType(), "allocation has the exact referent type");
+    JIT_ASSERT(result && &Referent(*result) == expression.GetType());
     auto& a = context.GetAssembler();
     const auto& allocation = context.GetRegisterAllocation();
     const auto object = allocation.GetAllocationObject(context.GetValueNumeration().RequireId(result));
@@ -418,8 +416,7 @@ void CompileAllocate(FunctionContext& context, const CHIR::Allocate& expression)
         ClearReferences(context, *object);
         a.lea(x86::rax, x86::ptr(x86::rbp, object->offset));
     } else {
-        JIT_ASSERT(result == context.GetFunction()->GetReturnValue() && allocation.GetSRetSlot(),
-            "allocation without local storage is the indirect return buffer");
+        JIT_ASSERT(result == context.GetFunction()->GetReturnValue() && allocation.GetSRetSlot());
         a.mov(x86::rax, x86::qword_ptr(x86::rbp, StackFrameUtils::GetSlotOffset(
             *allocation.GetSRetSlot(), allocation.GetStackSlotCount())));
     }
@@ -432,10 +429,10 @@ void CompileTuple(FunctionContext& context, const CHIR::Tuple& expression)
     context.GetMemoryEmitter().PrepareResult(*result);
     const auto& layout = context.GetGlobalContext().GetTypeLayouts().Get(*result->GetType());
     const auto elements = expression.GetElementValues();
-    JIT_ASSERT(elements.size() == layout.fields.size(), "tuple elements match their layout");
+    JIT_ASSERT(elements.size() == layout.fields.size());
     for (size_t i = 0; i < elements.size(); ++i) {
         const auto& field = layout.fields[i];
-        JIT_ASSERT(elements[i]->GetType() == field.type, "tuple element has the exact instantiated type");
+        JIT_ASSERT(elements[i]->GetType() == field.type);
         Transfer(context, *field.type, {*result, field.offset},
             {*elements[i], 0, IsAggregate(*field.type)}, expression);
     }
@@ -470,7 +467,7 @@ void MemoryEmitter::InitializeFrame()
 void MemoryEmitter::LoadAddress(const CHIR::Value& value, const x86::Gp& destination)
 {
     if (value.IsGlobalVar()) {
-        JIT_ASSERT(value.IsImportedVar(), "package-local global storage is not supported");
+        JIT_CHECKED(value.IsImportedVar());
         auto& bindings = context.GetGlobalContext().GetRuntimeBindings();
         Require(bindings.EnsurePackage(static_cast<const CHIR::GlobalVar&>(value).GetPackageName()));
         auto address = bindings.Resolve(value.GetIdentifierWithoutPrefix());
@@ -485,8 +482,7 @@ void MemoryEmitter::Copy(const CHIR::Type& type, const CHIR::Value& destination,
     const CHIR::Expression& expression)
 {
     const bool directDestination = destination.GetType() == &type;
-    JIT_ASSERT(source.GetType() == &type && (directDestination || &Referent(destination) == &type),
-        "typed copy requires matching instantiated source and destination types");
+    JIT_ASSERT(source.GetType() == &type && (directDestination || &Referent(destination) == &type));
     if (directDestination && IsAggregate(type)) {
         CompileSnapshot(context, expression, destination, {source});
     } else {
@@ -522,7 +518,7 @@ void MemoryEmitter::PrepareResult(const CHIR::Value& result)
         return;
     }
     const auto object = context.GetRegisterAllocation().GetValueObject(context.GetValueNumeration().RequireId(&result));
-    JIT_ASSERT(object, "aggregate-producing expression owns preplanned result storage");
+    JIT_ASSERT(object);
     ClearReferences(context, *object);
     ExposeResult(context, result, *object);
 }
@@ -537,8 +533,7 @@ void MemoryEmitter::Compile(const CHIR::Expression& expression)
         case CHIR::ExprKind::LOAD: {
             const auto& load = static_cast<const CHIR::Load&>(expression);
             const auto result = load.GetResult();
-            JIT_ASSERT(result && &Referent(*load.GetLocation()) == result->GetType(),
-                "load has the exact instantiated referent type");
+            JIT_ASSERT(result && &Referent(*load.GetLocation()) == result->GetType());
             CompileSnapshot(context, expression, *result, {*load.GetLocation()});
             break;
         }

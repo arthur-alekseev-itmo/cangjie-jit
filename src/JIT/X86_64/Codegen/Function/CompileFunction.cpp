@@ -39,11 +39,11 @@ FunctionMetadata::Roots CollectEntryStackRoots(const CHIR::Function& function,
     FunctionMetadata::Roots roots;
     const auto add = [&](const Location& location) {
         if (const auto reg = location.AsGpRegister()) {
-            JIT_ASSERT(reg->index < ARGUMENT_REGISTER_BITS.size(), "entry address uses an argument register");
+            JIT_ASSERT(reg->index < ARGUMENT_REGISTER_BITS.size());
             roots.registers |= uint32_t{1} << ARGUMENT_REGISTER_BITS[reg->index];
         } else {
             const auto stack = location.AsIncomingStack();
-            JIT_ASSERT(stack, "entry address uses a register or incoming stack slot");
+            JIT_ASSERT(stack);
             roots.slots.push_back(StackFrameUtils::GetIncomingArgumentOffset(stack->index));
         }
     };
@@ -90,7 +90,7 @@ CodeAddress CompileFunction::CompileToAddressImpl() const
 {
     // A function that passed frontend compilation always has these.
     JIT_ASSERT(function.GetBody() && function.GetBody()->GetEntryBlock() && function.GetReturnType() &&
-        function.GetFuncType(), "compiled function has body, entry block, return and function type");
+        function.GetFuncType());
     auto valueNumeration = ValueNumerator(function).Run();
     auto liveness = LivenessAnalysis::Analyze(function, valueNumeration);
     auto registerAllocation = TrivialStackRegalloc().Allocate(
@@ -105,7 +105,7 @@ CodeAddress CompileFunction::CompileToAddressImpl() const
     if (error == asmjit::kErrorOutOfMemory) {
         throw RuntimeError{RuntimeErrorKind::OutOfMemory, 0, "emitting " + function.GetIdentifier()};
     }
-    JIT_ASSERT(error == asmjit::kErrorOk, asmjit::DebugUtils::errorAsString(error));
+    JIT_CHECKED(error == asmjit::kErrorOk);
     return Publish(context);
 }
 
@@ -114,7 +114,7 @@ CodeAddress CompileFunction::Publish(FunctionContext& context) const
     constexpr size_t PREFIX_SIZE = sizeof(uint32_t);
     const auto offset = context.GetAssembler().offset();
     // The four-byte metadata prefix and the prologue are always emitted.
-    JIT_ASSERT(offset > PREFIX_SIZE && offset - PREFIX_SIZE <= UINT32_MAX, "emitted code has a valid size");
+    JIT_CHECKED(offset > PREFIX_SIZE && offset - PREFIX_SIZE <= UINT32_MAX);
     const auto codeSize = static_cast<uint32_t>(offset - PREFIX_SIZE);
     const auto frameSize = StackFrameUtils::GetFrameSize(context.GetRegisterAllocation().GetStackSlotCount() + 1);
     auto& assembler = context.GetAssembler();
@@ -127,16 +127,16 @@ CodeAddress CompileFunction::Publish(FunctionContext& context) const
     const auto metadataOffset = assembler.offset();
     const auto& descriptor = provisional.descriptor;
     assembler.embed(descriptor.data(), descriptor.size());
-    JIT_ASSERT(context.GetError() == asmjit::kErrorOk, "metadata embedding succeeded");
+    JIT_CHECKED(context.GetError() == asmjit::kErrorOk);
     void* address = nullptr;
     const auto allocationError = globalContext.GetRuntime().add(&address, &context.GetCode());
     if (allocationError == asmjit::kErrorOutOfMemory) {
         throw RuntimeError{RuntimeErrorKind::OutOfMemory, 0, "allocating executable code"};
     }
-    JIT_ASSERT(allocationError == asmjit::kErrorOk, "allocating executable code");
+    JIT_CHECKED(allocationError == asmjit::kErrorOk);
     const auto base = reinterpret_cast<CodeAddress>(address);
     auto metadata = context.GetMetadata().Serialize(base + metadataOffset, base + PREFIX_SIZE, codeSize);
-    JIT_ASSERT(metadata.descriptor.size() == descriptor.size(), "metadata size is address independent");
+    JIT_CHECKED(metadata.descriptor.size() == descriptor.size());
     asmjit::JitAllocator::Span span;
     auto allocator = globalContext.GetRuntime().allocator();
     const auto writeError = allocator->query(span, reinterpret_cast<void*>(base)) != asmjit::kErrorOk ||

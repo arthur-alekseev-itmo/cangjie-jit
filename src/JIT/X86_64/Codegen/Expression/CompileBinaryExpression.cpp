@@ -89,7 +89,7 @@ void EmitArithmeticException(FunctionContext& ctx, const CHIR::Expression& expr,
     const CHIR::Block* unwind, const char* message, bool overflow)
 {
     auto& global = ctx.GetGlobalContext();
-    JIT_ASSERT(expr.GetResult() != nullptr, "arithmetic exception is raised from a valued expression");
+    JIT_ASSERT(expr.GetResult() != nullptr);
     auto literal = global.GetStringLiteralPool().GetOrCreate(message);
     auto resolved = global.GetRuntimeBindings().Resolve(
         overflow ? "rt$CreateOverflowException_msg" : "rt$CreateArithmeticException_msg");
@@ -166,8 +166,7 @@ void CompileFloatBinary(FunctionContext& ctx, const CHIR::BinaryExpressionBase& 
     const auto kind = expr.GetOpKind();
     const bool comparison = kind == K::LT || kind == K::GT || kind == K::LE || kind == K::GE ||
         kind == K::EQUAL || kind == K::NOTEQUAL;
-    JIT_ASSERT(comparison || kind == K::ADD || kind == K::SUB || kind == K::MUL || kind == K::DIV,
-        "float binary operation is an arithmetic or comparison kind");
+    JIT_CHECKED(comparison || kind == K::ADD || kind == K::SUB || kind == K::MUL || kind == K::DIV);
     auto lhsLocation = ctx.GetValueLocation(expr.GetLHSOperand());
     auto rhsLocation = ctx.GetValueLocation(expr.GetRHSOperand());
     MemoryUtils::Move(ctx, RegisterUtils::ToLocation(asmjit::x86::xmm0), *lhsLocation,
@@ -201,8 +200,7 @@ void CompileBinaryExpression::Compile(FunctionContext& ctx, const CHIR::BinaryEx
     auto lhs = expr.GetLHSOperand();
     auto rhs = expr.GetRHSOperand();
     auto result = expr.GetResult();
-    JIT_ASSERT(lhs && rhs && result && lhs->GetType() && rhs->GetType() && result->GetType(),
-        "binary expression has operands and a typed result");
+    JIT_ASSERT(lhs && rhs && result && lhs->GetType() && rhs->GetType() && result->GetType());
     auto type = lhs->GetType();
     const auto kind = expr.GetOpKind();
     const auto width = TypeUtils::IntegerWidth(*type);
@@ -216,22 +214,19 @@ void CompileBinaryExpression::Compile(FunctionContext& ctx, const CHIR::BinaryEx
     const bool logical = kind == K::AND || kind == K::OR;
     JIT_ASSERT((shift || type->GetTypeKind() == rhs->GetType()->GetTypeKind()) &&
         ((comparison || logical) ? result->GetType()->IsBoolean() :
-            result->GetType()->GetTypeKind() == type->GetTypeKind()),
-        "binary expression has compatible operand and result types");
+            result->GetType()->GetTypeKind() == type->GetTypeKind()));
     if (TypeUtils::IsFloating(*type)) {
         CompileFloatBinary(ctx, expr, normal);
         return;
     }
-    JIT_ASSERT((width || boolean) && (!arithmetic || width) && (!bitwise || width) &&
+    JIT_CHECKED((width || boolean) && (!arithmetic || width) && (!bitwise || width) &&
         (!shift || (width && rhsWidth)) && (!logical || boolean) &&
         (!(comparison && boolean) || kind == K::EQUAL || kind == K::NOTEQUAL) &&
-        (arithmetic || bitwise || comparison || logical || shift),
-        "binary operation and operand types are supported");
-    JIT_ASSERT(!arithmetic || expr.GetOverflowStrategy() == OverflowStrategy::NA ||
+        (arithmetic || bitwise || comparison || logical || shift));
+    JIT_CHECKED(!arithmetic || expr.GetOverflowStrategy() == OverflowStrategy::NA ||
         expr.GetOverflowStrategy() == OverflowStrategy::WRAPPING ||
         expr.GetOverflowStrategy() == OverflowStrategy::SATURATING ||
-        expr.GetOverflowStrategy() == OverflowStrategy::THROWING,
-        "binary arithmetic overflow strategy is supported");
+        expr.GetOverflowStrategy() == OverflowStrategy::THROWING);
     auto lhsLocation = ctx.GetValueLocation(lhs);
     auto rhsLocation = ctx.GetValueLocation(rhs);
     MemoryUtils::Move(ctx, RegisterUtils::ToLocation(asmjit::x86::rax), *lhsLocation, *lhs->GetType(),

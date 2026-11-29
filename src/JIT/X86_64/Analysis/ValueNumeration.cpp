@@ -24,13 +24,11 @@ ValueNumeration::ValueNumeration(std::vector<const CHIR::Value*> numberedValues,
       valueToId(),
       idToValue(std::move(numberedValues))
 {
-    JIT_ASSERT(idToValue.size() <= std::numeric_limits<Id>::max() && parameterCount <= endOffset,
-        "value identifiers fit the numeration");
+    JIT_CHECKED(idToValue.size() <= std::numeric_limits<Id>::max() && parameterCount <= endOffset);
     valueToId.reserve(idToValue.size());
     for (size_t index = 0; index < idToValue.size(); ++index) {
         // ValueNumerator numbers each value once.
-        JIT_ASSERT(valueToId.emplace(idToValue[index], static_cast<Id>(index)).second,
-            "numbered values are unique");
+        JIT_CHECKED(valueToId.emplace(idToValue[index], static_cast<Id>(index)).second);
     }
 }
 
@@ -56,13 +54,13 @@ std::optional<ValueNumeration::Id> ValueNumeration::GetId(const CHIR::LocalVar* 
 ValueNumeration::Id ValueNumeration::RequireId(const CHIR::Value* value) const noexcept
 {
     const auto id = GetId(value);
-    JIT_ASSERT(id.has_value(), "value is numbered");
+    JIT_ASSERT(id.has_value());
     return *id;
 }
 
 const CHIR::Value* ValueNumeration::GetValue(Id id) const noexcept
 {
-    JIT_ASSERT(id < endOffset, "value identifier is in range");
+    JIT_ASSERT(id < endOffset);
     return idToValue[id];
 }
 
@@ -99,7 +97,7 @@ ValueNumerator::ValueNumerator(const CHIR::Function& function) noexcept : functi
 ValueNumeration ValueNumerator::Run() const
 {
     auto body = function.GetBody();
-    JIT_ASSERT(body != nullptr, "numbered function has a body");
+    JIT_CHECKED(body != nullptr);
 
     const auto& parameters = function.GetParams();
 

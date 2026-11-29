@@ -75,19 +75,18 @@ FunctionMetadata::EncodedMetadata FunctionMetadata::Serialize(uintptr_t metadata
 FunctionMetadata::EncodedPrefix FunctionMetadata::EncodePrefix(
     uintptr_t metadataAddress, uintptr_t codeAddress, uint32_t codeSize) const
 {
-    JIT_ASSERT(metadataAddress != 0 && (metadataAddress & 3) == 0 && codeAddress >= 4 && codeSize != 0,
-        "invalid metadata or code address/size");
-    JIT_ASSERT(hasFrame, "frame information was not recorded");
+    JIT_CHECKED(metadataAddress != 0 && (metadataAddress & 3) == 0 && codeAddress >= 4 && codeSize != 0);
+    JIT_CHECKED(hasFrame);
     const uintptr_t prefix = codeAddress - 4;
     int64_t relative;
     if (metadataAddress >= prefix) {
-        JIT_ASSERT(metadataAddress - prefix <= INT32_MAX, "descriptor is out of range");
+        JIT_CHECKED(metadataAddress - prefix <= INT32_MAX);
         relative = static_cast<int64_t>(metadataAddress - prefix);
     } else {
-        JIT_ASSERT(prefix - metadataAddress <= uint64_t{INT32_MAX} + 1, "descriptor is out of range");
+        JIT_CHECKED(prefix - metadataAddress <= uint64_t{INT32_MAX} + 1);
         relative = -static_cast<int64_t>(prefix - metadataAddress);
     }
-    JIT_ASSERT(relative != 0, "descriptor overlaps code prefix");
+    JIT_CHECKED(relative != 0);
     std::array<uint8_t, 4> prefixBytes{};
     for (unsigned i = 0; i < 4; ++i) prefixBytes[i] = static_cast<uint8_t>(static_cast<uint32_t>(relative) >> (8 * i));
 
@@ -99,14 +98,13 @@ void FunctionMetadata::ValidateMetadataInputs(const std::vector<CallSite>& sites
 {
     uint64_t end = 0;
     for (const auto& site : sites) {
-        JIT_ASSERT(site.length != 0 && site.start >= end && uint64_t{site.start} + site.length <= codeSize &&
-            site.landingPad < landingPads.size(), "invalid or overlapping call sites");
+        JIT_CHECKED(site.length != 0 && site.start >= end && uint64_t{site.start} + site.length <= codeSize &&
+            site.landingPad < landingPads.size());
         end = uint64_t{site.start} + site.length;
-        JIT_ASSERT(landingPads[site.landingPad].offset != 0 && landingPads[site.landingPad].offset < codeSize,
-            "invalid landing pad offset");
+        JIT_CHECKED(landingPads[site.landingPad].offset != 0 && landingPads[site.landingPad].offset < codeSize);
     }
     for (const auto text : {&name, &directory, &filename}) {
-        JIT_ASSERT(text->find_first_of(",\0", 0, 2) == std::string::npos, "invalid stack trace string");
+        JIT_CHECKED(text->find_first_of(",\0", 0, 2) == std::string::npos);
     }
 }
 
@@ -130,20 +128,18 @@ FunctionMetadata::EncodedBytes FunctionMetadata::EncodeStackMap(std::vector<Safe
     uint32_t lastPc = 0;
     bool first = true;
     for (auto& point : points) {
-        JIT_ASSERT(point.pc <= codeSize && (first || point.pc != lastPc), "invalid or duplicate safepoint PC");
+        JIT_CHECKED(point.pc <= codeSize && (first || point.pc != lastPc));
         first = false;
         lastPc = point.pc;
-        JIT_ASSERT(stackGrowth || (point.stackRoots.registers == 0 && point.stackRoots.slots.empty()),
-            "stack roots require stack growth");
+        JIT_CHECKED(stackGrowth || (point.stackRoots.registers == 0 && point.stackRoots.slots.empty()));
         auto normalize = [](Roots& roots) {
             std::sort(roots.slots.begin(), roots.slots.end(), std::greater<int32_t>());
             return std::adjacent_find(roots.slots.begin(), roots.slots.end()) == roots.slots.end() &&
                 std::all_of(roots.slots.begin(), roots.slots.end(), [](int32_t n) { return n % 8 == 0; });
         };
-        JIT_ASSERT(normalize(point.gcRoots) && normalize(point.stackRoots), "invalid root slots");
+        JIT_CHECKED(normalize(point.gcRoots) && normalize(point.stackRoots));
         size_t baseCount = static_cast<size_t>(__builtin_popcount(point.gcRoots.registers & 0xffffu)) + point.gcRoots.slots.size();
-        JIT_ASSERT(point.derivedRoots.empty() || point.derivedRoots.size() == baseCount,
-            "derived roots do not match bases");
+        JIT_CHECKED(point.derivedRoots.empty() || point.derivedRoots.size() == baseCount);
         auto gcIdx = addRoots(point.gcRoots);
         auto stackIdx = addRoots(point.stackRoots);
         lines.push_back(point.line);
@@ -151,7 +147,7 @@ FunctionMetadata::EncodedBytes FunctionMetadata::EncodeStackMap(std::vector<Safe
         if (!point.derivedRoots.empty()) {
             derivedIdx = static_cast<uint32_t>(derivatives.size() + 1);
             for (auto& d : point.derivedRoots) {
-                JIT_ASSERT(normalize(d), "invalid derived slots");
+                JIT_CHECKED(normalize(d));
                 derivatives.push_back(addRoots(d));
             }
         }
@@ -256,7 +252,7 @@ FunctionMetadata::EncodedBytes FunctionMetadata::EncodeExceptionTable(const std:
         BinaryUtils::AppendULEB128(callTable, action);
         for (size_t i = 0; i < catches.size(); ++i) {
             // The runtime table indexes types with one byte.
-            JIT_ASSERT(types.size() < 255, "too many exception types");
+            JIT_CHECKED(types.size() < 255);
             types.push_back(catches[i]);
             actions.push_back(static_cast<uint8_t>(types.size()));
             actions.push_back(i + 1 == catches.size() ? 0 : 1);
@@ -312,11 +308,11 @@ FunctionMetadata::EncodedBytes FunctionMetadata::EncodeDescriptor(uint32_t codeS
     BinaryUtils::PatchU32LE(result, 12, offsets[1]);
     BinaryUtils::PatchU32LE(result, 16, offsets[2]);
     BinaryUtils::PatchU32LE(result, 20, static_cast<uint32_t>(dict));
-    JIT_ASSERT(result.size() <= INT32_MAX, "metadata too large");
+    JIT_CHECKED(result.size() <= INT32_MAX);
     BinaryUtils::PatchU32LE(result, 0, static_cast<uint32_t>(result.size()));
     result.insert(result.end(), map.begin(), map.end());
     if (!eh.empty()) {
-        JIT_ASSERT(result.size() <= INT32_MAX, "metadata too large");
+        JIT_CHECKED(result.size() <= INT32_MAX);
         BinaryUtils::PatchU32LE(result, 24, static_cast<uint32_t>(result.size() - 24));
         result.insert(result.end(), eh.begin(), eh.end());
     }

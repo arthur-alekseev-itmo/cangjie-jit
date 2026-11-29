@@ -21,14 +21,12 @@ void LazyCallSiteRegistry::Register(
     // lazy-call encoding; insertion cannot fail here.
     try {
         for (const auto& site : pending) {
-            JIT_ASSERT(caller != 0 && site.callee != nullptr && site.returnOffset < codeSize &&
-                site.immediateOffset <= codeSize && codeSize - site.immediateOffset >= sizeof(uint64_t),
-                "invalid pending lazy call site");
+            JIT_CHECKED(caller != 0 && site.callee != nullptr && site.returnOffset < codeSize &&
+                site.immediateOffset <= codeSize && codeSize - site.immediateOffset >= sizeof(uint64_t));
             const auto [it, published] =
                 sites.emplace(caller + site.returnOffset, LazyCallSite{caller, site.immediateOffset, site.callee});
-            JIT_ASSERT(published && it->second.caller == caller &&
-                it->second.immediateOffset == site.immediateOffset && it->second.callee == site.callee,
-                "lazy call sites must be distinct per caller");
+            JIT_CHECKED(published && it->second.caller == caller &&
+                it->second.immediateOffset == site.immediateOffset && it->second.callee == site.callee);
         }
     } catch (const std::bad_alloc&) {
         throw RuntimeError{RuntimeErrorKind::OutOfMemory, 0, "registering lazy call sites"};

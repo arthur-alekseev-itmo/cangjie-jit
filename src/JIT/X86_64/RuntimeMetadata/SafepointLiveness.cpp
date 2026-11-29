@@ -125,8 +125,7 @@ void AddLeaves(const FrameObject* object, TypeLayouts& layouts, RootOffsets& roo
 void RetainStackOwner(Id id, const ValueNumeration& numbers, const RegisterAllocation& allocation,
     TypeLayouts& layouts, const Bits& initialized, RootOffsets& roots, std::unordered_set<Id>& seen)
 {
-    JIT_ASSERT(initialized[id] && seen.insert(id).second,
-        "uninitialized or cyclic reference provenance at safepoint");
+    JIT_CHECKED(initialized[id] && seen.insert(id).second);
     AddLeaves(allocation.GetAllocationObject(id), layouts, roots);
     AddLeaves(allocation.GetValueObject(id), layouts, roots);
     auto value = numbers.GetValue(id);
@@ -148,15 +147,13 @@ Bits InitializedBefore(const CHIR::Function& function, const ValueNumeration& nu
 {
     auto body = function.GetBody();
     const size_t count = numbers.GetValueCount();
-    JIT_ASSERT(body != nullptr && allocation.GetLocationCount() == count,
-        "safepoint liveness runs on a complete allocation");
+    JIT_ASSERT(body != nullptr && allocation.GetLocationCount() == count);
     // The analysis relies on a value's slot retaining its value after its last
     // ordinary use, e.g. when it is the base of a live derived pointer.
     std::unordered_set<size_t> slots;
     for (Id id = 0; id < count; ++id) {
         auto slot = allocation.GetLocation(id).AsStack();
-        JIT_ASSERT(slot != nullptr && slots.insert(slot->index).second,
-            "safepoint liveness requires distinct stack locations");
+        JIT_CHECKED(slot != nullptr && slots.insert(slot->index).second);
     }
     const auto& blocks = liveness.GetBlocks();
     // GetBlockIndex asserts that the block belongs to the analyzed function.
@@ -181,23 +178,23 @@ Bits InitializedBefore(const CHIR::Function& function, const ValueNumeration& nu
         }
     }
     const auto targetBlock = liveness.GetBlockIndex(target.GetParentBlock());
-    JIT_ASSERT(reachable[targetBlock], "safepoint is in a reachable block");
+    JIT_ASSERT(reachable[targetBlock]);
+#ifndef NDEBUG
     for (auto b : work) {
         for (auto expr : blocks[b]->GetExpressions()) {
             auto result = expr->GetResult();
-            JIT_ASSERT(!result || numbers.GetId(result),
-                "expression result is missing from value numeration");
+            JIT_ASSERT(!result || numbers.GetId(result));
             for (size_t operand = 0; operand < expr->GetNumOfNonSuccessorOperands(); ++operand) {
                 auto value = expr->GetOperand(operand);
-                JIT_ASSERT(!(value && (value->IsLocalVar() || value->IsParameter()) && !numbers.GetId(value)),
-                    "expression operand is missing from value numeration");
+                JIT_ASSERT(!(value && (value->IsLocalVar() || value->IsParameter()) && !numbers.GetId(value)));
             }
         }
     }
+#endif
 
     const size_t b = targetBlock;
     Bits initialized = ComputeInitializedAtBlock(blocks, predecessors, reachable, work, entry, b, numbers);
-    JIT_ASSERT(liveness.ContainsExpression(target), "safepoint expression belongs to its block");
+    JIT_ASSERT(liveness.ContainsExpression(target));
     const auto expressions = blocks[b]->GetExpressions();
     for (auto expr : expressions) {
         if (expr == &target) {
@@ -214,8 +211,7 @@ Bits InitializedBefore(const CHIR::Function& function, const ValueNumeration& nu
     const auto branches = target.GetSuccessAndErrorBlocks();
     if (branches.second && target.GetResult()) {
         const auto id = numbers.GetId(target.GetResult());
-        JIT_ASSERT(!(id && Liveness::Contains(liveness.GetLiveIn(branches.second), *id)),
-            "try result is not live on its exception edge");
+        JIT_CHECKED(!(id && Liveness::Contains(liveness.GetLiveIn(branches.second), *id)));
     }
     return initialized;
 }
@@ -223,7 +219,7 @@ Bits InitializedBefore(const CHIR::Function& function, const ValueNumeration& nu
 void AddLiveValue(Id id, const ValueNumeration& numbers, const RegisterAllocation& allocation,
     TypeLayouts& layouts, const Bits& initialized, RootOffsets& roots, std::vector<int32_t>& stack)
 {
-    JIT_ASSERT(initialized[id], "live safepoint value is initialized");
+    JIT_CHECKED(initialized[id]);
     auto value = numbers.GetValue(id);
     const auto& type = *value->GetType();
     auto expression = value->IsLocalVar() ? static_cast<const CHIR::LocalVar*>(value)->GetExpr() : nullptr;
@@ -248,14 +244,13 @@ void AddLiveValue(Id id, const ValueNumeration& numbers, const RegisterAllocatio
             const bool allocatedHere = expression &&
                 (expression->GetExprKind() == CHIR::ExprKind::ALLOCATE ||
                     expression->GetExprKind() == CHIR::ExprKind::TRY_ALLOCATE);
-            JIT_ASSERT(base->IsClass() && (base->IsMustLocalRegion() || allocatedHere),
-                "live maybe-local reference cannot be represented as a GC root");
+            JIT_CHECKED(base->IsClass() && (base->IsMustLocalRegion() || allocatedHere));
             return;
         }
         roots.try_emplace(ValueOffset(allocation, id));
         return;
     }
-    JIT_ASSERT(!type.IsRef(), "interior reference has preplanned owner state");
+    JIT_CHECKED(!type.IsRef());
     layouts.Get(type);
 }
 } // namespace

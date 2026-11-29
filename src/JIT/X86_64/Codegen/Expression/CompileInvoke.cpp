@@ -36,12 +36,11 @@ void EmitTarget(FunctionContext& context, const CHIR::DynamicDispatch& expressio
         ? static_cast<const CHIR::RefType*>(receiverType)->GetBaseType() : nullptr;
     const bool autoEnv = !isStatic && objectType && objectType->IsAutoEnv();
     auto receiverLocation = context.GetValueLocation(receiver);
-    JIT_ASSERT(receiverType != nullptr, "invoke has a receiver type");
+    JIT_ASSERT(receiverType != nullptr);
     MemoryUtils::Move(context, RegisterUtils::ToLocation(x86::rax), *receiverLocation,
         *receiverType, x86::r11);
     if (!isStatic) {
-        JIT_ASSERT(objectType != nullptr && objectType->IsClass(),
-            "virtual invoke receiver is a class reference");
+        JIT_ASSERT(objectType != nullptr && objectType->IsClass());
         if (autoEnv) {
             const auto index = CHIR::GetMethodIdxInAutoEnvObject(expression.GetMethodName());
             a.mov(x86::r11, x86::qword_ptr(x86::rax, static_cast<int32_t>(8 + index * sizeof(uint64_t))));
@@ -59,9 +58,9 @@ void EmitTarget(FunctionContext& context, const CHIR::DynamicDispatch& expressio
 
     auto& bindings = context.GetGlobalContext().GetRuntimeBindings();
     auto intro = expression.GetInstSrcParentCustomTypeOfMethod(context.GetGlobalContext().GetCHIRBuilder());
-    JIT_ASSERT(intro != nullptr, "invoke has a defining class");
+    JIT_ASSERT(intro != nullptr);
     const auto def = intro->GetClassDef();
-    JIT_ASSERT(def != nullptr, "invoke has a defining class");
+    JIT_ASSERT(def != nullptr);
     context.GetTypeInfoEmitter().LoadTypeInfo(*intro, x86::rax);
     a.mov(x86::qword_ptr(x86::rsp, DispatchScratch::INTRO_TYPE_INFO), x86::rax);
     auto outerLookup = bindings.GetMethodOuterTypeInfo();
@@ -109,8 +108,7 @@ void CompileCall(FunctionContext& context, const CHIR::DynamicDispatch& expressi
     auto callee = expression.GetCallee();
     auto returnType = expression.GetMethodType() ? expression.GetMethodType()->GetReturnType() : nullptr;
     auto result = expression.GetResult();
-    JIT_ASSERT(callee && returnType && result && result->GetType(),
-        "invoke has a callee, a return type and a result");
+    JIT_ASSERT(callee && returnType && result && result->GetType());
     const auto placement = SystemVCallingConvention::GetVirtualParameterPlacement(expression, isStatic);
     auto& assembler = context.GetAssembler();
     assembler.sub(x86::rsp, DispatchScratch::SIZE);
@@ -138,8 +136,7 @@ void CompileInvoke::Compile(FunctionContext& context, const CHIR::Invoke& expres
 
 void CompileInvoke::Compile(FunctionContext& context, const CHIR::TryInvoke& expression)
 {
-    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock(),
-        "try invoke has success and error destinations");
+    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock());
     CompileCall(context, expression, expression.GetObject(), false, expression.GetSuccessBlock(), expression.GetErrorBlock());
 }
 
@@ -150,8 +147,7 @@ void CompileInvoke::Compile(FunctionContext& context, const CHIR::InvokeStatic& 
 
 void CompileInvoke::Compile(FunctionContext& context, const CHIR::TryInvokeStatic& expression)
 {
-    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock(),
-        "try invoke has success and error destinations");
+    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock());
     CompileCall(context, expression, expression.GetRTTIValue(), true, expression.GetSuccessBlock(), expression.GetErrorBlock());
 }
 } // namespace Cangjie::JIT::X86_64

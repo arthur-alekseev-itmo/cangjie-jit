@@ -44,7 +44,7 @@ void AddTemporaryRoot(FunctionContext& context, const CHIR::Value& value, Safepo
     const auto& allocation = context.GetRegisterAllocation();
     const auto id = context.GetValueNumeration().RequireId(&value);
     const auto& type = *value.GetType();
-    JIT_ASSERT(roots.gcRoots.registers == 0, "temporary roots use preplanned frame slots");
+    JIT_ASSERT(roots.gcRoots.registers == 0);
     if (const auto object = allocation.GetValueObject(id)) {
         auto& layouts = context.GetGlobalContext().GetTypeLayouts();
         for (auto leaf : layouts.Get(*object->type).referenceOffsets) {

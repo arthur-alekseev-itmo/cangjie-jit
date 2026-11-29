@@ -24,8 +24,7 @@ void CompileUnaryExpression::Compile(FunctionContext& ctx, const CHIR::UnaryExpr
     auto operand = expr.GetOperand();
     auto result = expr.GetResult();
     JIT_ASSERT(operand && result && operand->GetType() && result->GetType() &&
-        operand->GetType()->GetTypeKind() == result->GetType()->GetTypeKind(),
-        "unary expression has matching operand and result types");
+        operand->GetType()->GetTypeKind() == result->GetType()->GetTypeKind());
     auto type = operand->GetType();
     const auto width = TypeUtils::IntegerWidth(*type);
     const auto kind = expr.GetOpKind();
@@ -47,15 +46,13 @@ void CompileUnaryExpression::Compile(FunctionContext& ctx, const CHIR::UnaryExpr
         }
         return;
     }
-    JIT_ASSERT((kind != K::NOT || type->IsBoolean()) &&
+    JIT_CHECKED((kind != K::NOT || type->IsBoolean()) &&
         ((kind != K::NEG && kind != K::BITNOT) || width) &&
-        (kind == K::NOT || kind == K::NEG || kind == K::BITNOT),
-        "unary operation and operand type are supported");
-    JIT_ASSERT(kind != K::NEG || expr.GetOverflowStrategy() == OverflowStrategy::NA ||
+        (kind == K::NOT || kind == K::NEG || kind == K::BITNOT));
+    JIT_CHECKED(kind != K::NEG || expr.GetOverflowStrategy() == OverflowStrategy::NA ||
         expr.GetOverflowStrategy() == OverflowStrategy::WRAPPING ||
         expr.GetOverflowStrategy() == OverflowStrategy::SATURATING ||
-        expr.GetOverflowStrategy() == OverflowStrategy::THROWING,
-        "unary negation overflow strategy is supported");
+        expr.GetOverflowStrategy() == OverflowStrategy::THROWING);
     auto operandLocation = ctx.GetValueLocation(operand);
     MemoryUtils::Move(ctx, RegisterUtils::ToLocation(asmjit::x86::rax),
         *operandLocation, *type, asmjit::x86::r11);

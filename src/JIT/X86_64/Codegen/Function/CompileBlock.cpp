@@ -54,7 +54,7 @@ void CompileRTTI(FunctionContext& context, const CHIR::GetRTTI& expression)
 void CompileRTTI(FunctionContext& context, const CHIR::GetRTTIStatic& expression)
 {
     auto type = expression.GetRTTIType();
-    JIT_ASSERT(type != nullptr, "static RTTI expression has a type");
+    JIT_ASSERT(type != nullptr);
     context.GetTypeInfoEmitter().LoadTypeInfo(*type, asmjit::x86::rax);
     auto resultLocation = context.GetValueLocation(expression.GetResult());
     MemoryUtils::Move(context, *resultLocation, RegisterUtils::ToLocation(asmjit::x86::rax),
@@ -68,11 +68,11 @@ void CompileInstanceOf(FunctionContext& context, const CHIR::InstanceOf& express
     auto targetType = expression.GetType();
     auto result = expression.GetResult();
     JIT_ASSERT(objectType && objectType->IsRef() && targetType && result && result->GetType() &&
-        result->GetType()->IsBoolean(), "instanceof compares a reference against a type into a boolean");
+        result->GetType()->IsBoolean());
     auto objectClass = static_cast<const CHIR::RefType*>(objectType)->GetBaseType();
     auto targetBase = targetType->IsRef()
         ? static_cast<const CHIR::RefType*>(targetType)->GetBaseType() : targetType;
-    JIT_ASSERT(objectClass && objectClass->IsClass() && targetBase, "instanceof operand is a class reference");
+    JIT_ASSERT(objectClass && objectClass->IsClass() && targetBase);
     auto& bindings = context.GetGlobalContext().GetRuntimeBindings();
     auto subtype = bindings.GetIsSubType();
     auto tupleTest = objectClass->IsAny() ? bindings.GetIsTupleTypeOf() : nullptr;
@@ -132,8 +132,8 @@ void CompileGetException(FunctionContext& context, const CHIR::GetException& exp
 void CompileBeginCatch(FunctionContext& context, const CHIR::IntrinsicBase& expression,
     const CHIR::Block* normal = nullptr, const CHIR::Block* unwind = nullptr)
 {
-    JIT_ASSERT(expression.GetIntrinsicKind() == CHIR::IntrinsicKind::BEGIN_CATCH &&
-        expression.GetSuccessorIndex(0) == 1, "begin catch intrinsic has its managed successor first");
+    JIT_CHECKED(expression.GetIntrinsicKind() == CHIR::IntrinsicKind::BEGIN_CATCH &&
+        expression.GetSuccessorIndex(0) == 1);
     auto target = context.GetGlobalContext().GetRuntimeBindings().GetPostThrowException();
     auto operandLocation = context.GetValueLocation(expression.GetOperand(0));
     MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rdi), *operandLocation,
@@ -156,8 +156,7 @@ void CompileBeginCatch(FunctionContext& context, const CHIR::IntrinsicBase& expr
 void CompileRaiseException(FunctionContext& context, const CHIR::RaiseException& expression)
 {
     auto value = expression.GetExceptionValue();
-    JIT_ASSERT(value && value->GetType() && (value->GetType()->IsRef() || value->GetType()->IsGeneric()),
-        "raise exception carries a reference");
+    JIT_ASSERT(value && value->GetType() && (value->GetType()->IsRef() || value->GetType()->IsGeneric()));
     auto target = context.GetGlobalContext().GetRuntimeBindings().GetThrowException();
     auto valueLocation = context.GetValueLocation(value);
     MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rdi), *valueLocation,
@@ -231,8 +230,7 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
                 ? static_cast<const CHIR::RefType*>(source)->GetBaseType() : nullptr;
             auto targetBase = target && target->IsRef()
                 ? static_cast<const CHIR::RefType*>(target)->GetBaseType() : nullptr;
-            JIT_ASSERT(sourceBase && sourceBase->IsClass() && targetBase && targetBase->IsClass(),
-                "class static cast converts between class references");
+            JIT_CHECKED(sourceBase && sourceBase->IsClass() && targetBase && targetBase->IsClass());
             auto sourceLocation = context.GetValueLocation(cast.GetSourceValue());
             auto resultLocation = context.GetValueLocation(cast.GetResult());
             MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rax), *sourceLocation,
@@ -246,8 +244,7 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
             break;
         case CHIR::ExprKind::TRY_INTRINSIC: {
             const auto& intrinsic = static_cast<const CHIR::TryIntrinsic&>(expression);
-            JIT_ASSERT(intrinsic.GetSuccessBlock() && intrinsic.GetErrorBlock(),
-                "try intrinsic has success and error destinations");
+            JIT_ASSERT(intrinsic.GetSuccessBlock() && intrinsic.GetErrorBlock());
             CompileBeginCatch(context, intrinsic, intrinsic.GetSuccessBlock(), intrinsic.GetErrorBlock());
             break;
         }
@@ -262,8 +259,7 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
             break;
         case CHIR::ExprKind::TRY_NUMERIC_CAST: {
             const auto& cast = static_cast<const CHIR::TryNumericCast&>(expression);
-            JIT_ASSERT(cast.GetSuccessBlock() && cast.GetErrorBlock(),
-                "try numeric cast has success and error destinations");
+            JIT_ASSERT(cast.GetSuccessBlock() && cast.GetErrorBlock());
             CompileNumericCast::Compile(context, cast, cast.GetSuccessBlock(), cast.GetErrorBlock());
             break;
         }
@@ -306,8 +302,7 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
             break;
         case CHIR::ExprKind::TRY_NEG: {
             const auto& unary = static_cast<const CHIR::TryUnaryExpression&>(expression);
-            JIT_ASSERT(unary.GetSuccessBlock() && unary.GetErrorBlock(),
-                "try neg has success and error destinations");
+            JIT_ASSERT(unary.GetSuccessBlock() && unary.GetErrorBlock());
             CompileUnaryExpression::Compile(context, unary, unary.GetSuccessBlock(), unary.GetErrorBlock());
             break;
         }
@@ -340,8 +335,7 @@ void CompileBlock::CompileExpression(FunctionContext& context, const CHIR::Expre
         case CHIR::ExprKind::TRY_RSHIFT:
         case CHIR::ExprKind::TRY_MOD: {
             const auto& binary = static_cast<const CHIR::TryBinaryExpression&>(expression);
-            JIT_ASSERT(binary.GetSuccessBlock() && binary.GetErrorBlock(),
-                "try binary expression has success and error destinations");
+            JIT_ASSERT(binary.GetSuccessBlock() && binary.GetErrorBlock());
             CompileBinaryExpression::Compile(context, binary, binary.GetSuccessBlock(), binary.GetErrorBlock());
             break;
         }

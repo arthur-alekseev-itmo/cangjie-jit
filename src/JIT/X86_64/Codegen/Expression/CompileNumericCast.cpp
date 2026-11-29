@@ -26,7 +26,7 @@ void CompileNumericCast::Compile(FunctionContext& context, const CHIR::NumericCa
     auto result = expression.GetResult();
     auto sourceType = source ? source->GetType() : nullptr;
     auto targetType = result ? result->GetType() : nullptr;
-    JIT_ASSERT(sourceType && targetType, "numeric cast has source and result types");
+    JIT_ASSERT(sourceType && targetType);
     const auto sourceKind = sourceType->GetTypeKind();
     const auto targetKind = targetType->GetTypeKind();
     const bool sourceFloat = TypeUtils::IsFloating(*sourceType);
@@ -38,15 +38,14 @@ void CompileNumericCast::Compile(FunctionContext& context, const CHIR::NumericCa
     }
     const auto sourceWidth = TypeUtils::IntegerWidth(*sourceType);
     const auto targetWidth = TypeUtils::IntegerWidth(*targetType);
-    JIT_ASSERT(sourceWidth && targetWidth, "numeric cast converts between integer types");
+    JIT_CHECKED(sourceWidth && targetWidth);
     const bool sourceSigned = sourceType->IsSignedInteger();
     const bool targetSigned = targetType->IsSignedInteger();
     const bool alwaysFits = sourceSigned == targetSigned ? targetWidth >= sourceWidth :
         !sourceSigned && targetSigned && targetWidth > sourceWidth;
     const auto overflow = expression.GetOverflowStrategy();
-    JIT_ASSERT(overflow == OverflowStrategy::NA || overflow == OverflowStrategy::WRAPPING ||
-        overflow == OverflowStrategy::SATURATING || overflow == OverflowStrategy::THROWING,
-        "numeric cast overflow strategy is supported");
+    JIT_CHECKED(overflow == OverflowStrategy::NA || overflow == OverflowStrategy::WRAPPING ||
+        overflow == OverflowStrategy::SATURATING || overflow == OverflowStrategy::THROWING);
     auto sourceLocation = context.GetValueLocation(source);
     MemoryUtils::Move(context, RegisterUtils::ToLocation(asmjit::x86::rax),
         *sourceLocation, *sourceType, asmjit::x86::r11);

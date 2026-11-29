@@ -16,7 +16,7 @@ const CHIR::Type& TypeUtils::StripRefs(const CHIR::Type& type) noexcept
     const auto* current = &type;
     while (current->IsRef()) {
         current = static_cast<const CHIR::RefType*>(current)->GetBaseType();
-        JIT_ASSERT(current != nullptr, "reference type has a base type");
+        JIT_ASSERT(current != nullptr);
     }
     return *current;
 }

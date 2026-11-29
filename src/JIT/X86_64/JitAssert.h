@@ -20,15 +20,20 @@ namespace Cangjie::JIT::X86_64 {
 }
 } // namespace Cangjie::JIT::X86_64
 
-// Always enabled, including release builds: a violated invariant would
-// otherwise publish broken machine code.
-#define JIT_ASSERT(condition, message) \
+#define JIT_CHECKED(condition) \
     do { \
         if (!(condition)) { \
-            ::Cangjie::JIT::X86_64::ReportJitInvariantFailure(__FILE__, __LINE__, #condition, message); \
+            ::Cangjie::JIT::X86_64::ReportJitInvariantFailure(__FILE__, __LINE__, #condition, "check failed"); \
         } \
     } while (false)
 
-#define JIT_FAIL(message) JIT_ASSERT(false, message)
+#ifndef NDEBUG
+#define JIT_ASSERT(condition) JIT_CHECKED(condition)
+#else
+#define JIT_ASSERT(condition) static_cast<void>(sizeof(static_cast<bool>(condition)))
+#endif
+
+#define JIT_FAIL(message) \
+    ::Cangjie::JIT::X86_64::ReportJitInvariantFailure(__FILE__, __LINE__, "false", message)
 
 #endif // CANGJIE_JIT_X86_64_JIT_ASSERT_H

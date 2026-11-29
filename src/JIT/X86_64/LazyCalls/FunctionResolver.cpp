@@ -11,13 +11,12 @@
 namespace Cangjie::JIT::X86_64 {
 CodeAddress FunctionResolver::Resolve(FunctionRecord& record, Materialize materialize, void* context) const
 {
-    JIT_ASSERT(record.GetEntryStub() != 0, "lazy call entry is initialized");
-    JIT_ASSERT(record.GetState() != FunctionState::COMPILING,
-        "recursive materialization of the same function");
+    JIT_ASSERT(record.GetEntryStub() != 0);
+    JIT_CHECKED(record.GetState() != FunctionState::COMPILING);
     if (record.GetState() == FunctionState::READY) {
         return record.GetCompiledTarget();
     }
-    JIT_ASSERT(materialize != nullptr, "function materializer is provided");
+    JIT_CHECKED(materialize != nullptr);
     record.BeginCompilation();
     return record.CompleteCompilation(materialize(record.GetFunction(), context));
 }

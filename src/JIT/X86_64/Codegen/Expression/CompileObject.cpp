@@ -55,11 +55,10 @@ void CompileAllocation(FunctionContext& context, const CHIR::AllocateBase& expre
     auto result = expression.GetResult();
     auto resultType = result ? result->GetType() : nullptr;
     // Scalar allocations go through CompileAllocate in CompileBlock.
-    JIT_ASSERT(type && type->IsClass() && resultType && resultType->IsRef() &&
-        static_cast<const CHIR::RefType*>(resultType)->GetBaseType() == type && !type->IsAutoEnvBase(),
-        "object allocation produces a class reference");
+    JIT_CHECKED(type && type->IsClass() && resultType && resultType->IsRef() &&
+        static_cast<const CHIR::RefType*>(resultType)->GetBaseType() == type && !type->IsAutoEnvBase());
     auto def = static_cast<const CHIR::ClassType*>(type)->GetClassDef();
-    JIT_ASSERT(def && def->IsClass(), "allocated class has a class definition");
+    JIT_ASSERT(def && def->IsClass());
     Require(context.GetGlobalContext().GetRuntimeBindings().EnsurePackage(def->GetPackageName()));
     const bool local = type->IsLocalRegion();
 
@@ -69,19 +68,18 @@ void CompileAllocation(FunctionContext& context, const CHIR::AllocateBase& expre
     auto sizeAddress = bindings.GetTypeInstanceSize();
     auto allocation = SelectAllocationFunction(bindings, *def, local);
     auto allocateAddress = allocation.address;
-    JIT_ASSERT(dynamic || typeInfo != nullptr, "allocated class has concrete type information");
+    JIT_ASSERT(dynamic || typeInfo != nullptr);
     using GetSize = uint32_t (*)(const void*);
     // Runtime expects the eight-byte header plus the payload rounded to eight bytes.
     const uint64_t payload = dynamic ? 0 : reinterpret_cast<GetSize>(sizeAddress)(typeInfo);
     const bool pinned = allocation.pinned;
     const uint64_t size = ((payload + 7) & ~uint64_t{7}) + 8;
-    JIT_ASSERT(size <= std::numeric_limits<uint32_t>::max(), "allocation size fits in 32 bits");
+    JIT_CHECKED(size <= std::numeric_limits<uint32_t>::max());
     std::vector<CodeAddress> methods;
     if (type->IsAutoEnv()) {
-        JIT_ASSERT(!dynamic, "generic closure environments are not allocated eagerly");
+        JIT_CHECKED(!dynamic);
         const auto functions = def->GetMethods();
-        JIT_ASSERT(functions.size() <= payload / sizeof(uint64_t),
-            "closure environment layout has room for every captured method");
+        JIT_CHECKED(functions.size() <= payload / sizeof(uint64_t));
         methods.reserve(functions.size());
         for (auto method : functions) {
             methods.push_back(CompileFunctionStub::Compile(context.GetGlobalContext(), method));
@@ -152,8 +150,7 @@ void CompileObjectAllocate(FunctionContext& context, const CHIR::Allocate& expre
 
 void CompileObjectAllocate(FunctionContext& context, const CHIR::TryAllocate& expression)
 {
-    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock(),
-        "try allocate has success and error destinations");
+    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock());
     CompileAllocation(context, expression, expression.GetSuccessBlock(), expression.GetErrorBlock());
 }
 

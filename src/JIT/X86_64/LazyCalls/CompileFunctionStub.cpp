@@ -56,11 +56,9 @@ CodeAddress ResolveAndPatch(GlobalContext* context, FunctionRecord* record, Code
             auto allocator = context->GetRuntime().allocator();
             JitAllocator::Span span;
             const uint64_t patched = target;
-            JIT_ASSERT(allocator->query(span, reinterpret_cast<void*>(site->caller)) == kErrorOk &&
-                reinterpret_cast<CodeAddress>(span.rx()) == site->caller,
-                "lazy call site lies in a block owned by the JIT allocator");
-            JIT_ASSERT(allocator->write(span, site->immediateOffset, &patched, sizeof(patched)) == kErrorOk,
-                "lazy call site is patched");
+            JIT_CHECKED(allocator->query(span, reinterpret_cast<void*>(site->caller)) == kErrorOk &&
+                reinterpret_cast<CodeAddress>(span.rx()) == site->caller);
+            JIT_CHECKED(allocator->write(span, site->immediateOffset, &patched, sizeof(patched)) == kErrorOk);
             context->GetLogger().LogCallPatched(record->GetFunction().GetIdentifier(), site->caller,
                 site->caller + site->immediateOffset, target);
         }
@@ -87,11 +85,11 @@ bool IsObjectReference(const CHIR::Type& type)
 int32_t SavedArgumentOffset(const Location& location)
 {
     if (auto reg = location.AsGpRegister()) {
-        JIT_ASSERT(reg->index < 6, "address arrives in an integer argument register");
+        JIT_ASSERT(reg->index < 6);
         return -16 - static_cast<int32_t>(reg->index * sizeof(uint64_t));
     }
     auto stack = location.AsIncomingStack();
-    JIT_ASSERT(stack, "address arrives in a register or on the stack");
+    JIT_ASSERT(stack);
     return StackFrameUtils::GetIncomingArgumentOffset(stack->index);
 }
 
@@ -243,27 +241,24 @@ void* EmitResolverStubMetadata(GlobalContext& context, CodeHolder& code, Assembl
     metadata.RecordSafepoint(safepoint, 0, std::move(roots.gcRoots.slots),
         0, std::move(roots.stackRoots.slots), 0, std::move(roots.derivedRoots));
     const auto provisional = metadata.Serialize(0x20000000, 0x10000000, codeSize);
-    JIT_ASSERT(assembler.align(AlignMode::kData, 4) == kErrorOk, "resolver stub metadata is aligned");
+    JIT_CHECKED(assembler.align(AlignMode::kData, 4) == kErrorOk);
     const auto metadataOffset = assembler.offset();
-    JIT_ASSERT(assembler.embed(provisional.descriptor.data(), provisional.descriptor.size()) == kErrorOk,
-        "resolver stub metadata is embedded");
+    JIT_CHECKED(assembler.embed(provisional.descriptor.data(), provisional.descriptor.size()) == kErrorOk);
     void* allocation = nullptr;
     const auto allocationError = runtime.add(&allocation, &code);
     if (allocationError == kErrorOutOfMemory) {
         throw RuntimeError{RuntimeErrorKind::OutOfMemory, 0, "allocating a resolver stub"};
     }
-    JIT_ASSERT(allocationError == kErrorOk, "resolver stub is allocated");
+    JIT_CHECKED(allocationError == kErrorOk);
     const auto base = reinterpret_cast<CodeAddress>(allocation);
     const auto finalMetadata = metadata.Serialize(base + metadataOffset, base + 4, codeSize);
-    JIT_ASSERT(finalMetadata.descriptor.size() == provisional.descriptor.size(),
-        "resolver stub metadata size is address independent");
+    JIT_CHECKED(finalMetadata.descriptor.size() == provisional.descriptor.size());
     JitAllocator::Span span;
     auto allocator = runtime.allocator();
-    JIT_ASSERT(allocator->query(span, allocation) == kErrorOk, "resolver stub block is known to the allocator");
-    JIT_ASSERT(allocator->write(span, metadataOffset, finalMetadata.descriptor.data(),
-        finalMetadata.descriptor.size()) == kErrorOk, "resolver stub metadata is published");
-    JIT_ASSERT(allocator->write(span, 0, finalMetadata.prefix.data(), finalMetadata.prefix.size()) == kErrorOk,
-        "resolver stub prefix is published");
+    JIT_CHECKED(allocator->query(span, allocation) == kErrorOk);
+    JIT_CHECKED(allocator->write(span, metadataOffset, finalMetadata.descriptor.data(),
+        finalMetadata.descriptor.size()) == kErrorOk);
+    JIT_CHECKED(allocator->write(span, 0, finalMetadata.prefix.data(), finalMetadata.prefix.size()) == kErrorOk);
     return allocation;
 }
 
@@ -272,9 +267,9 @@ void* MakeResolverStub(GlobalContext& context, FunctionRecord& record, Safepoint
 {
     auto& runtime = context.GetRuntime();
     CodeHolder code;
-    JIT_ASSERT(code.init(runtime.environment()) == kErrorOk, "resolver stub code holder initializes");
+    JIT_CHECKED(code.init(runtime.environment()) == kErrorOk);
     Assembler assembler(&code);
-    JIT_ASSERT(assembler.embedUInt32(0) == kErrorOk, "resolver stub prefix is emitted");
+    JIT_CHECKED(assembler.embedUInt32(0) == kErrorOk);
 
     context.GetLogger().LogResolverStubEmission(code, record.GetFunction().GetIdentifier());
 
@@ -288,7 +283,7 @@ void* MakeResolverStub(GlobalContext& context, FunctionRecord& record, Safepoint
 // See ai-docs/jit-function-stub.md for the frame and resolver flow.
 CodeAddress CompileFunctionStub::Compile(GlobalContext& context, const CHIR::Function* function)
 {
-    JIT_ASSERT(function != nullptr, "lazy compilation target is a function");
+    JIT_CHECKED(function != nullptr);
     auto& record = context.GetFunctionRegistry().GetOrCreate(*function);
     if (record.GetEntryStub() != 0) {
         return record.GetEntryStub();

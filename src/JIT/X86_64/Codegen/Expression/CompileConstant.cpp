@@ -55,7 +55,7 @@ uint64_t GetLiteralBits(const CHIR::LiteralValue& literal)
 
 uintptr_t GetGlobalAddress(FunctionContext& context, const CHIR::Value& value)
 {
-    JIT_ASSERT(value.IsImportedVar(), "package-local global storage is not supported");
+    JIT_CHECKED(value.IsImportedVar());
     auto& bindings = context.GetGlobalContext().GetRuntimeBindings();
     Require(bindings.EnsurePackage(static_cast<const CHIR::GlobalVar&>(value).GetPackageName()));
     auto resolved = bindings.Resolve(value.GetIdentifierWithoutPrefix());
@@ -68,8 +68,7 @@ void MaterializeString(FunctionContext& context, const CHIR::StringLiteral& lite
     // The pool owns the native String record and its immortal RawArray for the JIT's lifetime.
     const auto address = context.GetGlobalContext().GetStringLiteralPool().GetOrCreate(literal.GetVal());
     const auto& layout = context.GetGlobalContext().GetTypeLayouts().Get(*result.GetType());
-    JIT_ASSERT(result.GetType()->IsStruct() && layout.size == 2 * sizeof(uint64_t),
-        "string literal layout matches the native pool record");
+    JIT_CHECKED(result.GetType()->IsStruct() && layout.size == 2 * sizeof(uint64_t));
     context.GetMemoryEmitter().PrepareResult(result);
     context.GetMemoryEmitter().LoadAddress(result, asmjit::x86::rcx);
     auto& assembler = context.GetAssembler();
@@ -96,7 +95,7 @@ void CopyReferenceBase(FunctionContext& context, const CHIR::Value& result, cons
     }
     const auto sourceId = numeration.GetId(&source);
     const auto original = sourceId ? allocation.GetStructReference(*sourceId) : nullptr;
-    JIT_ASSERT(original, "reference constant preserves its source owner");
+    JIT_ASSERT(original);
     target->CopyBase(context.GetAssembler(), *original);
 }
 } // namespace
@@ -105,7 +104,7 @@ void CompileConstant::Compile(FunctionContext& context, const CHIR::Constant& ex
 {
     auto value = expression.GetValue();
     auto result = expression.GetResult();
-    JIT_ASSERT(value && result && result->GetType(), "constant has a value and a typed result");
+    JIT_ASSERT(value && result && result->GetType());
     auto destination = context.GetValueLocation(result);
     if (value->IsUnitLiteral()) {
         MemoryUtils::StoreConstant(context, 0, *destination, *result->GetType(), asmjit::x86::rax);

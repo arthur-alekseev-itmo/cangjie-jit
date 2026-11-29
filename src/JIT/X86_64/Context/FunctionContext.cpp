@@ -44,13 +44,13 @@ void FunctionContext::ReserveHiddenTypeInfoSlots() noexcept
 void FunctionContext::InitializeAssembler()
 {
     error = code.init(globalContext.GetRuntime().environment());
-    JIT_ASSERT(error == asmjit::kErrorOk, "cannot initialize code holder");
+    JIT_CHECKED(error == asmjit::kErrorOk);
     globalContext.GetLogger().AttachAssemblyLogger(code, function->GetIdentifier());
     code.setErrorHandler(&emitterErrorHandler);
     error = code.attach(&assembler);
-    JIT_ASSERT(error == asmjit::kErrorOk, "cannot attach assembler");
+    JIT_CHECKED(error == asmjit::kErrorOk);
     epilogueLabel = assembler.newLabel();
-    JIT_ASSERT(epilogueLabel.isValid(), "failed to create epilogue label");
+    JIT_CHECKED(epilogueLabel.isValid());
 }
 
 GlobalContext& FunctionContext::GetGlobalContext() const noexcept
@@ -74,7 +74,7 @@ FunctionMetadata& FunctionContext::GetMetadata() noexcept
 
 int32_t FunctionContext::GetHiddenTypeInfoOffset(size_t index) const noexcept
 {
-    JIT_ASSERT(index < hiddenTypeInfoCount, "hidden type information slot is out of range");
+    JIT_ASSERT(index < hiddenTypeInfoCount);
     return StackFrameUtils::GetSlotOffset(hiddenTypeInfoBase + index, registerAllocation.GetStackSlotCount());
 }
 
@@ -85,13 +85,13 @@ asmjit::Error FunctionContext::GetError() const noexcept
 
 asmjit::Label FunctionContext::GetBlockLabel(const CHIR::Block* block)
 {
-    JIT_ASSERT(block != nullptr, "block destination is required");
+    JIT_ASSERT(block != nullptr);
     auto found = blockLabels.find(block);
     if (found != blockLabels.end()) {
         return found->second;
     }
     auto label = assembler.newLabel();
-    JIT_ASSERT(label.isValid(), "failed to create block label");
+    JIT_CHECKED(label.isValid());
     blockLabels.emplace(block, label);
     return label;
 }

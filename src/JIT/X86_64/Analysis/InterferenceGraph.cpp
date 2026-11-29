@@ -28,7 +28,7 @@ NeighborBitmap::NeighborBitmap(
 
 bool NeighborBitmap::Contains(NodeId node) const noexcept
 {
-    JIT_ASSERT(node < nodeCount, "interference node is in range");
+    JIT_ASSERT(node < nodeCount);
     const size_t word = static_cast<size_t>(node) / BITS_PER_WORD;
     return (words[word] & GetBitMask(node)) != 0;
 }
@@ -62,7 +62,7 @@ InterferenceGraph::NodeId InterferenceGraph::GetNodeCount() const noexcept
 
 void InterferenceGraph::AddEdge(NodeId first, NodeId second) noexcept
 {
-    JIT_ASSERT(first < nodeCount && second < nodeCount, "interference edge nodes are in range");
+    JIT_ASSERT(first < nodeCount && second < nodeCount);
     if (first == second) {
         return;
     }
@@ -73,7 +73,7 @@ void InterferenceGraph::AddEdge(NodeId first, NodeId second) noexcept
 
 bool InterferenceGraph::Interferes(NodeId first, NodeId second) const noexcept
 {
-    JIT_ASSERT(first < nodeCount && second < nodeCount, "interference query nodes are in range");
+    JIT_ASSERT(first < nodeCount && second < nodeCount);
     if (first == second) {
         return false;
     }
@@ -82,7 +82,7 @@ bool InterferenceGraph::Interferes(NodeId first, NodeId second) const noexcept
 
 NeighborBitmap InterferenceGraph::GetNeighbors(NodeId node) const noexcept
 {
-    JIT_ASSERT(node < nodeCount, "interference node is in range");
+    JIT_ASSERT(node < nodeCount);
     const auto rowOffset = static_cast<size_t>(node) * wordsPerNode;
     return NeighborBitmap(adjacency.data() + rowOffset, wordsPerNode, nodeCount);
 }

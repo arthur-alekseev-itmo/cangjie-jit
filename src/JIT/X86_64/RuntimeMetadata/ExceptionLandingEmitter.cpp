@@ -30,13 +30,13 @@ std::vector<MapleRuntime::TypeInfo*> ExceptionLandingEmitter::GetExceptionTypes(
     std::vector<MapleRuntime::TypeInfo*> types;
     types.reserve(exceptions.size());
     for (auto type : exceptions) {
-        JIT_ASSERT(type != nullptr, "exception type is required");
+        JIT_ASSERT(type != nullptr);
         auto def = type->GetClassDef();
-        JIT_ASSERT(def != nullptr, "exception type has a class definition");
+        JIT_ASSERT(def != nullptr);
         Require(bindings.EnsurePackage(def->GetPackageName()));
         const auto name = CHIR::GetTypeQualifiedName(*type, true);
         auto info = lookup(name.c_str());
-        JIT_ASSERT(info != nullptr, "exception type information is missing from loaded libraries");
+        JIT_CHECKED(info != nullptr);
         types.push_back(info);
     }
     return types;
@@ -46,8 +46,7 @@ void ExceptionLandingEmitter::Emit(const CHIR::Block& block, size_t callStart, s
 {
     auto& assembler = context.GetAssembler();
     const auto landingOffset = assembler.offset();
-    JIT_ASSERT(block.IsLandingPadBlock() && callStart >= 4 && callEnd > callStart,
-        "landing pad or call site is valid");
+    JIT_ASSERT(block.IsLandingPadBlock() && callStart >= 4 && callEnd > callStart);
     auto types = GetExceptionTypes(block);
     const auto slots = context.GetRegisterAllocation().GetStackSlotCount();
     const auto frameSize = StackFrameUtils::GetFrameSize(slots + 1);

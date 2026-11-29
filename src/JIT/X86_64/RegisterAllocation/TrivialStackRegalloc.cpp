@@ -27,8 +27,7 @@ RegisterAllocation TrivialStackRegalloc::Allocate(
     const InterferenceGraph& interferenceGraph) const
 {
     const auto valueCount = numeration.GetValueCount();
-    JIT_ASSERT(interferenceGraph.GetNodeCount() == valueCount,
-        "interference graph covers every numbered value");
+    JIT_ASSERT(interferenceGraph.GetNodeCount() == valueCount);
     (void)interferenceGraph;
 
     std::vector<Location> locations;
@@ -47,7 +46,7 @@ RegisterAllocation TrivialStackRegalloc::Allocate(
         locations.push_back(Location::Stack(static_cast<Location::Index>(valueId)));
         auto value = numeration.GetValue(valueId);
         auto type = value->GetType();
-        JIT_ASSERT(type, "frame planning requires resolved value types");
+        JIT_CHECKED(type);
         if (type->IsRef()) {
             auto base = static_cast<const CHIR::RefType*>(type)->GetBaseType();
             if (base && !base->IsClass() && !base->IsRawArray() && !base->IsBox()) {

@@ -48,11 +48,11 @@ CallTypeInfoOperands::CallTypeInfoOperands(FunctionContext& context, const CHIR:
     if (placement.outerTypeInfoLocation && !deadOuter) {
         outerType = static_cast<const CHIR::ApplyBase&>(call).GetInstParentCustomTyOfCallee(
             context.GetGlobalContext().GetCHIRBuilder());
-        JIT_ASSERT(outerType, "direct call has instantiated outer type information");
+        JIT_ASSERT(outerType);
     }
     if (placement.thisTypeInfoLocation) {
         thisType = call.GetThisType();
-        JIT_ASSERT(thisType, "direct static call has this type information");
+        JIT_ASSERT(thisType);
     }
 }
 
@@ -90,8 +90,7 @@ size_t CallTypeInfoOperands::Stage()
     const auto count = call.GetInstantiatedTypeArgs().size() +
         (!dispatchScratchSize && placement.outerTypeInfoLocation ? 1 : 0) +
         (!dispatchScratchSize && placement.thisTypeInfoLocation ? 1 : 0);
-    JIT_ASSERT(count <= (static_cast<size_t>(std::numeric_limits<int32_t>::max()) - 15) / sizeof(uint64_t),
-        "staged type information fits the call scratch area");
+    JIT_CHECKED(count <= (static_cast<size_t>(std::numeric_limits<int32_t>::max()) - 15) / sizeof(uint64_t));
     stagingSize = (count * sizeof(uint64_t) + 15) & ~size_t{15};
     context.GetAssembler().sub(x86::rsp, stagingSize);
     StageGenerics();
@@ -104,7 +103,7 @@ void CallTypeInfoOperands::StageGenerics()
 {
     const auto& arguments = call.GetInstantiatedTypeArgs();
     for (size_t i = 0; i < arguments.size(); ++i) {
-        JIT_ASSERT(arguments[i], "instantiated generic type information is present");
+        JIT_ASSERT(arguments[i]);
         StageOne(arguments[i], i);
     }
 }
@@ -114,7 +113,7 @@ void CallTypeInfoOperands::StageOuter()
     if (dispatchScratchSize || !placement.outerTypeInfoLocation) {
         return;
     }
-    JIT_ASSERT(outerType || deadOuter, "outer type information has a type or is provably dead");
+    JIT_ASSERT(outerType || deadOuter);
     StageOne(outerType, call.GetInstantiatedTypeArgs().size());
 }
 
@@ -123,7 +122,7 @@ void CallTypeInfoOperands::StageThis()
     if (dispatchScratchSize || !placement.thisTypeInfoLocation) {
         return;
     }
-    JIT_ASSERT(thisType, "static this type information is present");
+    JIT_ASSERT(thisType);
     const auto index = call.GetInstantiatedTypeArgs().size() + (placement.outerTypeInfoLocation ? 1 : 0);
     StageOne(thisType, index);
 }

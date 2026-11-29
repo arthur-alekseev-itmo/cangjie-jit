@@ -70,14 +70,14 @@ void LivenessAnalysis::Transfer(const CHIR::Expression& expression, const ValueN
 void LivenessAnalysis::CollectBlocks(const CHIR::Function& function)
 {
     auto body = function.GetBody();
-    JIT_ASSERT(body != nullptr, "analyzed function has a body");
+    JIT_CHECKED(body != nullptr);
     blocks = body->GetAllBlocks();
     blocks.erase(std::remove_if(blocks.begin(), blocks.end(),
         [&](const CHIR::Block* block) { return block->GetFuncOrLambdaBody() != body; }), blocks.end());
     blockIndices.reserve(blocks.size());
     for (size_t i = 0; i < blocks.size(); ++i) {
         // GetAllBlocks lists each block of a body once.
-        JIT_ASSERT(blockIndices.emplace(blocks[i], i).second, "block indices are unique");
+        JIT_CHECKED(blockIndices.emplace(blocks[i], i).second);
     }
 }
 
@@ -88,7 +88,7 @@ void LivenessAnalysis::Compute(const ValueNumeration& numeration)
     for (size_t i = 0; i < blocks.size(); ++i) {
         for (auto successor : blocks[i]->GetSuccessors()) {
             const auto found = blockIndices.find(successor);
-            JIT_ASSERT(found != blockIndices.end(), "CFG successor belongs to the analyzed function");
+            JIT_ASSERT(found != blockIndices.end());
             successorIndices.push_back(found->second);
         }
         successorOffsets[i + 1] = successorIndices.size();
@@ -171,8 +171,7 @@ Liveness LivenessAnalysis::MakeLiveness(const ValueNumeration& numeration)
             auto expression = chirBlock->GetExpressionByIdx(i - 1);
             const size_t row = first + i - 1;
             // Each expression appears in exactly one block at one index.
-            JIT_ASSERT(result.expressionIndices.emplace(expression, row).second,
-                "expression rows are unique");
+            JIT_CHECKED(result.expressionIndices.emplace(expression, row).second);
             auto before = GetRow(result.bitmaps, row, wordsPerBlock);
             if (wordsPerBlock != 0) {
                 auto after = GetRow(result.bitmaps, row + 1, wordsPerBlock);

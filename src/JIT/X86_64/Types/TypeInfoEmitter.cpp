@@ -34,7 +34,7 @@ bool FindGenericPathIn(const CHIR::Type& type, const CHIR::Type& generic, std::v
     const auto* base = &TypeUtils::StripRefs(type);
     const auto args = base->GetTypeArgs();
     for (size_t i = 0; i < args.size(); ++i) {
-        JIT_ASSERT(args[i] != nullptr, "type argument is present");
+        JIT_ASSERT(args[i] != nullptr);
         path.push_back(i);
         if (FindGenericPathIn(*args[i], generic, path)) {
             return true;
@@ -48,7 +48,7 @@ std::vector<size_t> FindGenericPath(const CHIR::Type& type, const CHIR::Type& ge
 {
     std::vector<size_t> path;
     const bool found = FindGenericPathIn(type, generic, path);
-    JIT_ASSERT(found, "generic parameter occurs in the extended type");
+    JIT_CHECKED(found);
     return path;
 }
 
@@ -76,7 +76,7 @@ std::vector<CHIR::Type*> GetTypeArguments(FunctionContext& context, const CHIR::
         }
 
         auto args = customBase->GetGenericArgs();
-        JIT_ASSERT(!args.empty(), "closure environment type has generic arguments");
+        JIT_CHECKED(!args.empty());
         std::vector<CHIR::Type*> parameters(args.begin(), args.end() - 1);
         return {builder.GetType<CHIR::FuncType>(parameters, args.back())};
     }
@@ -93,7 +93,7 @@ std::string GetTypeName(FunctionContext& context, const CHIR::Type& type)
     if (type.IsClass() || type.IsStruct() || type.IsEnum()) {
         auto& custom = static_cast<const CHIR::CustomType&>(type);
         auto def = custom.GetCustomTypeDef();
-        JIT_ASSERT(def != nullptr, "custom type has a definition");
+        JIT_ASSERT(def != nullptr);
         Require(context.GetGlobalContext().GetRuntimeBindings().EnsurePackage(def->GetPackageName()));
         const auto& package = def->GetGenericDecl() ? def->GetGenericDecl()->GetPackageName() : def->GetPackageName();
         return package + ":" + CHIR::GetCustomTypeIdentifier(custom) + ".tt";
@@ -144,7 +144,7 @@ MapleRuntime::TypeInfo* ResolveConcreteTypeInfo(FunctionContext& context, const 
 
     if (custom && !custom->IsAutoEnvBase()) {
         auto def = custom->GetCustomTypeDef();
-        JIT_ASSERT(def != nullptr, "custom type has a definition");
+        JIT_ASSERT(def != nullptr);
         Require(bindings.EnsurePackage(def->GetPackageName()));
     }
 
@@ -175,7 +175,7 @@ void TypeInfoEmitter::StoreTypeInfos(const std::vector<const CHIR::Type*>& types
 {
     auto& assembler = context.GetAssembler();
     for (size_t i = 0; i < types.size(); ++i) {
-        JIT_ASSERT(types[i] != nullptr, "staged type is present");
+        JIT_ASSERT(types[i] != nullptr);
         LoadTypeInfo(*types[i], asmjit::x86::rax);
         const auto offset = rspOffset + static_cast<int32_t>(i * sizeof(uint64_t));
         assembler.mov(asmjit::x86::qword_ptr(asmjit::x86::rsp, offset), asmjit::x86::rax);
@@ -288,7 +288,7 @@ bool TypeInfoEmitter::TryEmitInstantiatedTypeInfo(const CHIR::Type& type, const 
 
     assembler.sub(asmjit::x86::rsp, stackSize);
     for (size_t i = 0; i < arguments.size(); ++i) {
-        JIT_ASSERT(arguments[i] != nullptr, "type template argument is present");
+        JIT_ASSERT(arguments[i] != nullptr);
         LoadTypeInfo(*arguments[i], asmjit::x86::rax);
         assembler.mov(asmjit::x86::qword_ptr(asmjit::x86::rsp, static_cast<int32_t>(i * sizeof(uint64_t))),
             asmjit::x86::rax);
@@ -312,7 +312,7 @@ bool TypeInfoEmitter::TryEmitConcreteTypeInfo(const CHIR::Type& type, const asmj
         return false;
     }
     auto info = GetConcreteTypeInfo(type);
-    JIT_ASSERT(info != nullptr, "concrete type information is available");
+    JIT_CHECKED(info != nullptr);
     context.GetAssembler().long_().mov(target, asmjit::imm(reinterpret_cast<uintptr_t>(info)));
     return true;
 }

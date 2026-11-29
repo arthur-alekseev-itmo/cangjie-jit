@@ -41,7 +41,7 @@ TypeLayout TypeLayouts::CalculateClassLikeLayout(CHIR::Type& type) {
     TypeLayout result;
     const auto members = structTy.GetInstantiatedMemberTys(builder);
     const auto declarations = structTy.GetCustomTypeDef()->GetAllInstanceVars();
-    JIT_ASSERT(members.size() == declarations.size(), "Member declaration and type count differs");
+    JIT_ASSERT(members.size() == declarations.size());
     for (size_t i = 0; i < members.size(); ++i) {
         const auto& member = Get(*members[i]);
         result.size = Align(result.size, member.alignment);

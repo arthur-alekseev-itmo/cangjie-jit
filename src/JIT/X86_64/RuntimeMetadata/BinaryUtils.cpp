@@ -25,8 +25,7 @@ void AppendU64LE(std::vector<uint8_t>& output, uint64_t value)
 
 void PatchU32LE(std::vector<uint8_t>& output, size_t offset, uint32_t value)
 {
-    JIT_ASSERT(offset <= output.size() && output.size() - offset >= sizeof(value),
-        "descriptor patch offset is out of range");
+    JIT_ASSERT(offset <= output.size() && output.size() - offset >= sizeof(value));
     for (unsigned i = 0; i < sizeof(value); ++i) {
         output[offset + i] = static_cast<uint8_t>(value >> (i * 8));
     }

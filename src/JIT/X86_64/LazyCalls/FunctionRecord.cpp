@@ -15,9 +15,8 @@ FunctionRecord::FunctionRecord(const CHIR::Function& function) noexcept : functi
 
 void FunctionRecord::Initialize(CodeAddress newEntryStub)
 {
-    JIT_ASSERT(newEntryStub != 0, "resolver stub allocation is required");
-    JIT_ASSERT(entryStub == 0 && compiledTarget == 0 && state == FunctionState::UNCOMPILED,
-        "function record is initialized once");
+    JIT_CHECKED(newEntryStub != 0);
+    JIT_ASSERT(entryStub == 0 && compiledTarget == 0 && state == FunctionState::UNCOMPILED);
     entryStub = newEntryStub;
 }
 
@@ -43,15 +42,14 @@ FunctionState FunctionRecord::GetState() const noexcept
 
 void FunctionRecord::BeginCompilation()
 {
-    JIT_ASSERT(entryStub != 0 && compiledTarget == 0 && state == FunctionState::UNCOMPILED,
-        "materialization starts from an initialized uncompiled record");
+    JIT_ASSERT(entryStub != 0 && compiledTarget == 0 && state == FunctionState::UNCOMPILED);
     state = FunctionState::COMPILING;
 }
 
 CodeAddress FunctionRecord::CompleteCompilation(CodeAddress target)
 {
-    JIT_ASSERT(state == FunctionState::COMPILING, "function is not being materialized");
-    JIT_ASSERT(target != 0 && target != entryStub, "function materializer returned an invalid target");
+    JIT_ASSERT(state == FunctionState::COMPILING);
+    JIT_CHECKED(target != 0 && target != entryStub);
     compiledTarget = target;
     state = FunctionState::READY;
     return target;

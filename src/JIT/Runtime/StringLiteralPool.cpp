@@ -18,14 +18,14 @@ StringLiteralPool::StringLiteralPool(JitRuntimeBindings& runtimeBindings) noexce
 
 const void* StringLiteralPool::GetOrCreate(std::string_view text)
 {
-    JIT_ASSERT(text.size() <= std::numeric_limits<uint32_t>::max(), "string literal fits a 32-bit length");
+    JIT_CHECKED(text.size() <= std::numeric_limits<uint32_t>::max());
     std::string key(text);
     auto found = literals.find(key);
     if (found != literals.end()) {
         return found->second.data();
     }
     auto typeInfo = GetByteArrayTypeInfo();
-    JIT_ASSERT(typeInfo != nullptr, "byte array type information is available");
+    JIT_CHECKED(typeInfo != nullptr);
     return StoreLiteral(std::move(key), typeInfo);
 }
 

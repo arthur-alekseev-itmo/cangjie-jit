@@ -14,7 +14,7 @@ namespace Cangjie::JIT::X86_64 {
 void CompileGoTo::Compile(FunctionContext& ctx, const CHIR::GoTo& expr)
 {
     auto destination = expr.GetDestination();
-    JIT_ASSERT(destination != nullptr, "GoTo has a destination");
+    JIT_ASSERT(destination != nullptr);
     ctx.GetAssembler().jmp(ctx.GetBlockLabel(destination));
 }
 } // namespace Cangjie::JIT::X86_64

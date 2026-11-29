@@ -19,21 +19,20 @@ constexpr size_t INT32_MAX_SLOTS = (static_cast<size_t>(std::numeric_limits<int3
 
 uint32_t StackFrameUtils::GetFrameSize(size_t slotCount) noexcept
 {
-    JIT_ASSERT(slotCount < INT32_MAX_SLOTS, "stack frame is too large");
+    JIT_CHECKED(slotCount < INT32_MAX_SLOTS);
     return static_cast<uint32_t>((slotCount * SLOT_SIZE + STACK_ALIGNMENT - 1) & ~(STACK_ALIGNMENT - 1));
 }
 
 int32_t StackFrameUtils::GetSlotOffset(size_t slot, size_t slotCount) noexcept
 {
-    JIT_ASSERT(slot < slotCount && slot + 2 < INT32_MAX_SLOTS, "stack slot is out of range");
+    JIT_CHECKED(slot < slotCount && slot + 2 < INT32_MAX_SLOTS);
     return -static_cast<int32_t>((slot + 2) * SLOT_SIZE);
 }
 
 int32_t StackFrameUtils::GetIncomingArgumentOffset(size_t index) noexcept
 {
     constexpr size_t BASE_OFFSET = 2 * SLOT_SIZE;
-    JIT_ASSERT(BASE_OFFSET + index * SLOT_SIZE < static_cast<size_t>(std::numeric_limits<int32_t>::max()),
-        "incoming argument offset is out of range");
+    JIT_CHECKED(BASE_OFFSET + index * SLOT_SIZE < static_cast<size_t>(std::numeric_limits<int32_t>::max()));
     return static_cast<int32_t>(BASE_OFFSET + index * SLOT_SIZE);
 }
 } // namespace Cangjie::JIT::X86_64

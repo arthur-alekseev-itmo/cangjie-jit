@@ -64,7 +64,7 @@ void DumpLocation(const Location& location, std::ostream& output)
         return;
     }
     auto stack = location.AsIncomingStack();
-    JIT_ASSERT(stack != nullptr, "location is a stack, register or incoming stack slot");
+    JIT_ASSERT(stack != nullptr);
     output << "INCOMING_STACK(" << stack->index << ')';
 }
 } // namespace
@@ -81,7 +81,7 @@ RegisterAllocation::RegisterAllocation(std::vector<Location> locations, size_t s
 
 const Location& RegisterAllocation::GetLocation(ValueNumeration::Id valueId) const noexcept
 {
-    JIT_ASSERT(static_cast<size_t>(valueId) < locations.size(), "value is allocated");
+    JIT_ASSERT(static_cast<size_t>(valueId) < locations.size());
     return locations[valueId];
 }
 
@@ -105,14 +105,12 @@ size_t RegisterAllocation::ReserveStackSlots(size_t count) noexcept
 FrameObject RegisterAllocation::ReserveFrameObject(const CHIR::Type& type, const TypeLayout& layout)
 {
     constexpr size_t WORD = sizeof(uint64_t);
-    JIT_ASSERT(layout.alignment && (layout.alignment & (layout.alignment - 1)) == 0 &&
-        layout.alignment <= 16, "JIT unsupported layout: frame alignment exceeds x86-64 stack alignment");
+    JIT_CHECKED(layout.alignment && (layout.alignment & (layout.alignment - 1)) == 0 &&
+        layout.alignment <= 16);
     const auto bytes = std::max(layout.size, WORD);
-    JIT_ASSERT(bytes < static_cast<size_t>(std::numeric_limits<int32_t>::max()),
-        "JIT unsupported layout: frame object too large");
+    JIT_CHECKED(bytes < static_cast<size_t>(std::numeric_limits<int32_t>::max()));
     const auto words = (bytes + WORD - 1) / WORD;
-    JIT_ASSERT(stackSlotCount < static_cast<size_t>(std::numeric_limits<int32_t>::max()) / WORD - words - 2,
-        "JIT unsupported layout: frame too large");
+    JIT_CHECKED(stackSlotCount < static_cast<size_t>(std::numeric_limits<int32_t>::max()) / WORD - words - 2);
     auto count = stackSlotCount + words;
     // Slots descend from RBP-16; align the lowest address, not the first slot.
     while (((count + 1) * WORD) % layout.alignment != 0) {

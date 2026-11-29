@@ -20,8 +20,7 @@ void CompileBranch::Compile(FunctionContext& ctx, const CHIR::Branch& expr)
     auto condition = expr.GetCondition();
     auto trueBlock = expr.GetTrueBlock();
     auto falseBlock = expr.GetFalseBlock();
-    JIT_ASSERT(condition && condition->GetType() && condition->GetType()->IsBoolean() && trueBlock && falseBlock,
-        "Branch requires a boolean condition and two destinations");
+    JIT_ASSERT(condition && condition->GetType() && condition->GetType()->IsBoolean() && trueBlock && falseBlock);
     const auto source = ctx.GetValueLocation(condition);
     const auto destination = RegisterUtils::ToLocation(asmjit::x86::rax);
     MemoryUtils::Move(ctx, destination, *source, *condition->GetType(), asmjit::x86::r11);

@@ -30,14 +30,14 @@ bool Liveness::ContainsExpression(const CHIR::Expression& expression) const noex
 const Liveness::Word* Liveness::GetLiveBefore(const CHIR::Expression& expression) const noexcept
 {
     const auto found = expressionIndices.find(&expression);
-    JIT_ASSERT(found != expressionIndices.end(), "expression belongs to the analyzed function");
+    JIT_ASSERT(found != expressionIndices.end());
     return wordsPerSet == 0 ? nullptr : bitmaps.data() + found->second * wordsPerSet;
 }
 
 const Liveness::Word* Liveness::GetLiveAfter(const CHIR::Expression& expression) const noexcept
 {
     const auto found = expressionIndices.find(&expression);
-    JIT_ASSERT(found != expressionIndices.end(), "expression belongs to the analyzed function");
+    JIT_ASSERT(found != expressionIndices.end());
     return wordsPerSet == 0 ? nullptr : bitmaps.data() + (found->second + 1) * wordsPerSet;
 }
 
@@ -49,7 +49,7 @@ const Liveness::Word* Liveness::GetLiveIn(const CHIR::Block* block) const noexce
 size_t Liveness::GetBlockIndex(const CHIR::Block* block) const noexcept
 {
     const auto found = blockIndices.find(block);
-    JIT_ASSERT(found != blockIndices.end(), "block belongs to the analyzed function");
+    JIT_ASSERT(found != blockIndices.end());
     return found->second;
 }
 

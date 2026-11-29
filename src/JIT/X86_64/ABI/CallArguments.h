@@ -25,7 +25,7 @@ inline const CHIR::Value* GetCallArgument(const CHIR::FuncCall& expression, size
         default: JIT_FAIL("managed ABI requires a direct or dynamic call");
     }
     const auto operand = start + index;
-    JIT_ASSERT(operand < expression.GetSuccessorIndex(0), "call argument index is in range");
+    JIT_ASSERT(operand < expression.GetSuccessorIndex(0));
     return expression.GetOperand(operand);
 }
 } // namespace Cangjie::JIT::X86_64

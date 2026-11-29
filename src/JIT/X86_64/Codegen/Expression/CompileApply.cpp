@@ -25,13 +25,11 @@ namespace x86 = asmjit::x86;
 const CHIR::Function* ValidateCall(const CHIR::ApplyBase& expression)
 {
     auto calleeValue = expression.GetCallee();
-    JIT_ASSERT(calleeValue != nullptr && calleeValue->IsFunc(), "apply calls a function");
+    JIT_CHECKED(calleeValue != nullptr && calleeValue->IsFunc());
     auto callee = static_cast<const CHIR::Function*>(calleeValue);
     auto functionType = callee->GetFuncType();
-    JIT_ASSERT(functionType && !functionType->HasVarArg() && !callee->IsCFunc(),
-        "apply has a managed non-variadic callee");
-    JIT_ASSERT(expression.GetSuccessorIndex(0) == callee->GetParams().size() + 1,
-        "apply carries one operand per parameter plus the callee");
+    JIT_CHECKED(functionType && !functionType->HasVarArg() && !callee->IsCFunc());
+    JIT_ASSERT(expression.GetSuccessorIndex(0) == callee->GetParams().size() + 1);
     return callee;
 }
 
@@ -47,8 +45,10 @@ CodeAddress ResolveAddress(FunctionContext& context, const CHIR::Function& calle
         return reinterpret_cast<CodeAddress>(symbol.Value());
     }
     auto& record = global.GetFunctionRegistry().GetOrCreate(callee);
-    return record.GetState() == FunctionState::READY
-        ? record.GetCompiledTarget() : CompileFunctionStub::Compile(global, &callee);
+    if (record.GetState() == FunctionState::READY) {
+        return record.GetCompiledTarget();
+    }
+    return CompileFunctionStub::Compile(global, &callee);
 }
 
 
@@ -67,8 +67,7 @@ void EmitCall(FunctionContext& context, const CHIR::ApplyBase& expression, const
         auto& record = context.GetGlobalContext().GetFunctionRegistry().GetOrCreate(callee);
         if (target == record.GetEntryStub()) {
             // mov r11, imm64 (10 bytes) plus call r11 (3 bytes).
-            JIT_ASSERT(assembler.offset() - instructionOffset == 13,
-                "lazy call site uses the patchable 13-byte encoding");
+            JIT_CHECKED(assembler.offset() - instructionOffset == 13);
             context.GetLazyCallSites().push_back({instructionOffset + 2, assembler.offset(), &record});
         }
     }
@@ -86,7 +85,6 @@ void CompileCall(FunctionContext& context, const CHIR::ApplyBase& expression,
     const auto callee = ValidateCall(expression);
     const auto placements = SystemVCallingConvention::GetNativeParameterPlacement(*callee);
     const CodeAddress target = ResolveAddress(context, *callee);
-    JIT_ASSERT(target != 0, "call resolves to a target");
     const auto stackAdjustment = context.GetFunctionAbiEmitter().PrepareCall(expression, *callee, placements, 0);
     EmitCall(context, expression, *callee, target, placements, stackAdjustment, normal, unwind);
 }
@@ -99,8 +97,7 @@ void CompileApply::Compile(FunctionContext& context, const CHIR::Apply& expressi
 
 void CompileApply::Compile(FunctionContext& context, const CHIR::TryApply& expression)
 {
-    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock(),
-        "try apply has success and error destinations");
+    JIT_ASSERT(expression.GetSuccessBlock() && expression.GetErrorBlock());
     CompileCall(context, expression, expression.GetSuccessBlock(), expression.GetErrorBlock());
 }
 } // namespace Cangjie::JIT::X86_64

@@ -48,17 +48,14 @@ void ValidateCall(FunctionContext& context, const CHIR::FuncCall& expression,
     const CHIR::Function& callee, const ParameterPlacement& placement)
 {
     const auto& parameters = callee.GetParams();
-    JIT_ASSERT(expression.GetResult() && expression.GetResult()->GetType() && placement.abiReturnType,
-        "Call has unresolved result and ABI types");
+    JIT_ASSERT(expression.GetResult() && expression.GetResult()->GetType() && placement.abiReturnType);
     const auto& resultType = *expression.GetResult()->GetType();
-    JIT_ASSERT(MatchesType(context, resultType, *placement.abiReturnType),
-        "Call result does not match its instantiated ABI type");
+    JIT_CHECKED(MatchesType(context, resultType, *placement.abiReturnType));
     auto& layouts = context.GetGlobalContext().GetTypeLayouts();
     layouts.Get(resultType);
     for (size_t i = 0; i < parameters.size(); ++i) {
         const auto type = GetCallArgument(expression, i)->GetType();
-        JIT_ASSERT(MatchesType(context, *type, *placement.abiParameterTypes.at(parameters[i])),
-            "Call argument does not match its instantiated ABI type");
+        JIT_CHECKED(MatchesType(context, *type, *placement.abiParameterTypes.at(parameters[i])));
         layouts.Get(*type);
     }
 }
@@ -88,14 +85,14 @@ void PlaceOperands(FunctionContext& context, const CHIR::FuncCall& expression, c
         if (base != placement.basePointerLocations.end() && selected(base->second)) {
             const auto id = context.GetValueNumeration().RequireId(value);
             const auto reference = context.GetRegisterAllocation().GetStructReference(id);
-            JIT_ASSERT(reference, "interior argument has normalized owner state");
+            JIT_ASSERT(reference);
             reference->LoadAbiBase(context.GetAssembler(), x86::rax);
             MemoryUtils::MoveAddress(context, AsOutgoingLocation(base->second), RegisterUtils::ToLocation(x86::rax), x86::r11);
         }
     }
     typeInfos.Place(stackPass);
     if (placement.indirectReturn) {
-        JIT_ASSERT(placement.sretLocation, "indirect return has an ABI address operand");
+        JIT_ASSERT(placement.sretLocation);
         if (selected(*placement.sretLocation)) {
             if (!CallBoxing(context).TryPlaceResultAddress(expression, AsOutgoingLocation(*placement.sretLocation))) {
                 MemoryUtils::MoveAddress(context, AsOutgoingLocation(*placement.sretLocation),
@@ -130,7 +127,7 @@ void FunctionAbiEmitter::SaveIncoming(const ParameterPlacement& placement)
     }
     if (placement.indirectReturn) {
         const auto slot = allocation.GetSRetSlot();
-        JIT_ASSERT(slot && placement.sretLocation, "indirect entry has reserved sret storage");
+        JIT_ASSERT(slot && placement.sretLocation);
         SaveIncomingWord(context, *placement.sretLocation,
             StackFrameUtils::GetSlotOffset(*slot, allocation.GetStackSlotCount()));
     }
@@ -147,7 +144,7 @@ void FunctionAbiEmitter::SaveIncoming(const ParameterPlacement& placement)
     // All original operands are safe before normalization; only RAX/R11 are scratch.
     for (const auto& [parameter, location] : placement.basePointerLocations) {
         const auto reference = allocation.GetStructReference(context.GetValueNumeration().RequireId(parameter));
-        JIT_ASSERT(reference, "incoming struct reference owns base state");
+        JIT_ASSERT(reference);
         MemoryUtils::MoveAddress(context, RegisterUtils::ToLocation(x86::rax), location, x86::r11);
         reference->CaptureBase(context.GetAssembler(), x86::rax);
     }
@@ -157,9 +154,7 @@ size_t FunctionAbiEmitter::PrepareCall(const CHIR::FuncCall& expression, const C
     const ParameterPlacement& placement, size_t dispatchScratchSize)
 {
     ValidateCall(context, expression, callee, placement);
-    JIT_ASSERT(expression.GetInstantiatedTypeArgs().size() == placement.genericTypeInfoLocations.size(),
-        "instantiated generic arguments match the ABI placement");
-    CallTypeInfoOperands typeInfos(context, expression, callee, placement, dispatchScratchSize);
+    auto typeInfos = CallTypeInfoOperands(context, expression, callee, placement, dispatchScratchSize);
     if (placement.indirectReturn) {
         context.GetMemoryEmitter().PrepareResult(*expression.GetResult());
     }
@@ -191,10 +186,10 @@ void FunctionAbiEmitter::SaveReturn(const ParameterPlacement& placement)
         return;
     }
     const auto result = context.GetFunction()->GetReturnValue();
-    JIT_ASSERT(result, "direct-return function has return storage");
+    JIT_ASSERT(result);
     const auto& allocation = context.GetRegisterAllocation();
     const auto object = allocation.GetAllocationObject(context.GetValueNumeration().RequireId(result));
-    JIT_ASSERT(object, "direct-return function has a sized return allocation");
+    JIT_ASSERT(object);
     auto& a = context.GetAssembler();
     switch (context.GetGlobalContext().GetTypeLayouts().Get(*placement.abiReturnType).size) {
         case 1: a.movzx(x86::eax, x86::byte_ptr(x86::rbp, object->offset)); break;

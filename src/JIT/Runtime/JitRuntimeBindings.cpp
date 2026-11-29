@@ -84,12 +84,8 @@ std::optional<std::string> FindLibraryInEnvironment(const std::string& name)
 
 BindingResult JitRuntimeBindings::Initialize(const RuntimeConfig& config)
 {
-    JIT_ASSERT(runtime == nullptr, "runtime bindings are already initialized");
-    const auto& [runtimePath, requestedLibraries, params, owner, stackGrowth, imports, searchPaths] = config;
-    // This is a host assertion, not a runtime switch. Consumers must pass the
-    // same value to the metadata encoder; no public query exposes the mode.
-    // Stack roots in metadata must match the runtime's stack-growth setting.
-    (void)stackGrowth;
+    JIT_CHECKED(runtime == nullptr);
+    const auto& [runtimePath, requestedLibraries, params, owner, _, imports, searchPaths] = config;
     if (runtimePath.empty() || (owner && params == nullptr)) {
         return BindingResult::Failure({RuntimeErrorKind::MissingRuntimeConfig});
     }
@@ -264,7 +260,7 @@ std::optional<std::string> JitRuntimeBindings::FindPackageLibrary(const std::str
 
 BindingResult JitRuntimeBindings::EnsurePackage(std::string_view package)
 {
-    JIT_ASSERT(initialized, "package lookup requires initialized runtime bindings");
+    JIT_CHECKED(initialized);
     for (const auto& name : PackageLibraryNames(package)) {
         if (IsLibraryLoaded(name)) {
             return BindingResult::Success();
@@ -278,8 +274,8 @@ BindingResult JitRuntimeBindings::EnsurePackage(std::string_view package)
 
 SymbolResult JitRuntimeBindings::Resolve(SymbolName name)
 {
-    JIT_ASSERT(initialized, "symbol resolution requires initialized runtime bindings");
-    JIT_ASSERT(!name.empty() && name.find('\0') == SymbolName::npos, "invalid symbol name");
+    JIT_CHECKED(initialized);
+    JIT_CHECKED(!name.empty() && name.find('\0') == SymbolName::npos);
     std::string key(name);
     auto existing = symbols.find(key);
     if (existing != symbols.end()) {
@@ -306,7 +302,7 @@ SymbolResult JitRuntimeBindings::Resolve(SymbolName name)
 #define JIT_RUNTIME_FUNCTION(name, type, symbol, required) \
     type JitRuntimeBindings::Get##name() const noexcept \
     { \
-        JIT_ASSERT(name != nullptr, "runtime symbol " symbol " is used after Close"); \
+        JIT_CHECKED(name != nullptr); \
         return name; \
     }
 #include "RuntimeFunctions.inc"
