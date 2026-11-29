@@ -26,11 +26,13 @@ class Package;
 namespace Cangjie::JIT::X86_64 {
 class GlobalContext;
 class JitRuntime;
+class Logger;
 
 class X86_64Compiler {
 public:
     X86_64Compiler();
-    X86_64Compiler(std::vector<std::string> importPaths, std::vector<std::string> librarySearchPaths);
+    X86_64Compiler(std::vector<std::string> importPaths, std::vector<std::string> librarySearchPaths,
+        std::string functionLogMask, bool runtimeLog);
     ~X86_64Compiler();
 
     static Result<std::unique_ptr<X86_64Compiler>, RuntimeError> Create(const RuntimeConfig& config);
@@ -50,6 +52,9 @@ private:
 
     std::vector<std::string> importPaths;
     std::vector<std::string> librarySearchPaths;
+    std::string functionLogMask = "none";
+    bool runtimeLog = false;
+    mutable std::unique_ptr<Logger> logger;
     mutable std::unique_ptr<JitRuntime> jitRuntime;
     mutable std::unique_ptr<GlobalContext> globalContext;
     mutable bool closed = false;

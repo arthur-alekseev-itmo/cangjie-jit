@@ -5,7 +5,6 @@
 // See https://cangjie-lang.cn/pages/LICENSE for license information.
 
 #include "JitRuntimeBindings.h"
-#include "../X86_64/Diagnostics/Logger.h"
 #include "../X86_64/JitAssert.h"
 
 #include <cstdio>
@@ -85,7 +84,7 @@ std::optional<std::string> FindLibraryInEnvironment(const std::string& name)
 BindingResult JitRuntimeBindings::Initialize(const RuntimeConfig& config)
 {
     JIT_CHECKED(runtime == nullptr);
-    const auto& [runtimePath, requestedLibraries, params, owner, _, imports, searchPaths] = config;
+    const auto& [runtimePath, requestedLibraries, params, owner, _, imports, searchPaths, debugConfig] = config;
     if (runtimePath.empty() || (owner && params == nullptr)) {
         return BindingResult::Failure({RuntimeErrorKind::MissingRuntimeConfig});
     }
@@ -104,7 +103,7 @@ BindingResult JitRuntimeBindings::Initialize(const RuntimeConfig& config)
             return FailInitialization(std::move(result).Error());
         }
         libraries.reserve(requestedLibraries.size());
-        if (auto result = InitializeRuntime(params, owner); !result) {
+        if (auto result = InitializeRuntime(params, owner, debugConfig.runtime_log_mode); !result) {
             return FailInitialization(std::move(result).Error());
         }
         if (auto result = LoadLibraries(requestedLibraries); !result) {
@@ -187,13 +186,13 @@ BindingResult JitRuntimeBindings::LoadRequiredSymbols()
     return BindingResult::Success();
 }
 
-BindingResult JitRuntimeBindings::InitializeRuntime(const ::RuntimeParam* params, bool owner)
+BindingResult JitRuntimeBindings::InitializeRuntime(const ::RuntimeParam* params, bool owner, RuntimeLogMode logMode)
 {
     if (!owner) {
         return BindingResult::Success();
     }
     int result;
-    if constexpr (Logger::DefaultConfig().runtime_log_mode == RuntimeLogMode::OFF) {
+    if (logMode == RuntimeLogMode::OFF) {
         auto quietParams = *params;
         quietParams.logParam.logLevel = RTLOG_OFF;
         result = InitRuntime(&quietParams);

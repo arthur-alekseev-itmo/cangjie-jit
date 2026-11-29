@@ -8,6 +8,7 @@
 #define CANGJIE_JIT_X86_64_COMPILERS_CONTEXT_LOGGER_H
 
 #include <asmjit/core.h>
+#include "DebugConfig.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,33 +22,10 @@ class Liveness;
 class RegisterAllocation;
 class ValueNumeration;
 
-enum FuncPrintMode : uint8_t {
-    NONE = 0,
-    ASM = 1 << 0,
-    ENTRY = 1 << 1,
-    REGALLOC = 1 << 2,
-    LIVENESS = 1 << 3,
-    METADATA = 1 << 4,
-    ALL = 0b11111,
-};
-
-enum class RuntimeLogMode : uint8_t { OFF, ON };
-
-struct DebugConfig {
-    FuncPrintMode func_print_mode;
-    RuntimeLogMode runtime_log_mode;
-};
 
 class Logger final {
 public:
-    static constexpr DebugConfig DefaultConfig() noexcept
-    {
-        return {
-            .func_print_mode = (FuncPrintMode)(FuncPrintMode::ASM | FuncPrintMode::METADATA),
-            .runtime_log_mode = RuntimeLogMode::OFF};
-    }
-
-    Logger() noexcept;
+    explicit Logger(DebugConfig config = {}) noexcept;
 
     void AttachAssemblyLogger(asmjit::CodeHolder& code, std::string_view name);
     void LogFunctionCompilationBegin(std::string_view name) const;
@@ -68,7 +46,7 @@ private:
         return (static_cast<uint8_t>(debugConfig.func_print_mode) & static_cast<uint8_t>(mode)) != 0;
     }
 
-    DebugConfig debugConfig{DefaultConfig()};
+    DebugConfig debugConfig;
     asmjit::FileLogger assemblyLogger{stderr};
 };
 } // namespace Cangjie::JIT::X86_64

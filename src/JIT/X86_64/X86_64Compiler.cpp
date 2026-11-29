@@ -22,20 +22,23 @@
 namespace Cangjie::JIT::X86_64 {
 X86_64Compiler::X86_64Compiler() = default;
 
-X86_64Compiler::X86_64Compiler(std::vector<std::string> imports, std::vector<std::string> searchPaths)
-    : importPaths(std::move(imports)), librarySearchPaths(std::move(searchPaths)) {}
+X86_64Compiler::X86_64Compiler(std::vector<std::string> imports, std::vector<std::string> searchPaths,
+    std::string logMask, bool enableRuntimeLog)
+    : importPaths(std::move(imports)), librarySearchPaths(std::move(searchPaths)),
+      functionLogMask(std::move(logMask)), runtimeLog(enableRuntimeLog) {}
 
 X86_64Compiler::~X86_64Compiler() = default;
 
 Result<std::unique_ptr<X86_64Compiler>, RuntimeError> X86_64Compiler::Create(const RuntimeConfig& config)
 {
+    auto compiler = std::make_unique<X86_64Compiler>();
+    compiler->logger = std::make_unique<Logger>(config.debugConfig);
     auto runtime = JitRuntime::Create(config);
     if (!runtime) {
         return Result<std::unique_ptr<X86_64Compiler>, RuntimeError>::Failure(std::move(runtime).Error());
     }
-    auto compiler = std::make_unique<X86_64Compiler>();
     compiler->jitRuntime = std::move(runtime).Value();
-    compiler->globalContext = std::make_unique<GlobalContext>(*compiler->jitRuntime);
+    compiler->globalContext = std::make_unique<GlobalContext>(*compiler->jitRuntime, *compiler->logger);
     return Result<std::unique_ptr<X86_64Compiler>, RuntimeError>::Success(std::move(compiler));
 }
 
@@ -129,6 +132,9 @@ bool X86_64Compiler::ConfigureRuntime(std::ostream& output) const
     if (globalContext) {
         return true;
     }
+    const auto mode = ParseFuncPrintMode(functionLogMask);
+    const DebugConfig debugConfig{mode, runtimeLog ? RuntimeLogMode::ON : RuntimeLogMode::OFF};
+    logger = std::make_unique<Logger>(debugConfig);
     const char* home = std::getenv("CANGJIE_HOME");
     if (!home || !*home) {
         return ReportError(output, "JIT: CANGJIE_HOME is required to locate the Cangjie runtime");
@@ -142,13 +148,13 @@ bool X86_64Compiler::ConfigureRuntime(std::ostream& output) const
     auto paths = librarySearchPaths;
     paths.push_back(std::string(home) + "/lib/linux_x86_64_cjnative");
     const RuntimeConfig config{libDir + "libcangjie-runtime.so",
-        {libDir + "libcangjie-std-core.so"}, &params, true, stackGrowth, importPaths, std::move(paths)};
+        {libDir + "libcangjie-std-core.so"}, &params, true, stackGrowth, importPaths, std::move(paths), debugConfig};
     auto runtime = JitRuntime::Create(config);
     if (!runtime) {
         return ReportError(output, "JIT runtime initialization failed: " + FormatRuntimeError(runtime.Error()));
     }
     jitRuntime = std::move(runtime).Value();
-    globalContext = std::make_unique<GlobalContext>(*jitRuntime);
+    globalContext = std::make_unique<GlobalContext>(*jitRuntime, *logger);
     return true;
 }
 

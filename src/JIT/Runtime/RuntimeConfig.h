@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "../X86_64/Diagnostics/DebugConfig.h"
+
 struct RuntimeParam;
 
 namespace Cangjie::JIT::X86_64 {
@@ -23,6 +25,7 @@ struct RuntimeConfig {
     bool stackGrowth;
     std::vector<std::string> importPaths;
     std::vector<std::string> librarySearchPaths;
+    DebugConfig debugConfig{};
 };
 } // namespace Cangjie::JIT::X86_64
 

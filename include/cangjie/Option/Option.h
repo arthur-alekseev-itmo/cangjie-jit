@@ -572,6 +572,8 @@ public:
     bool scanDepPkg = false; /**< Get the package(s) which the current package depends on. */
 
     bool jit = false; /**< Use the experimental in-process JIT. */
+    std::string jitFunctionLogMask = "none";
+    bool jitRuntimeLog = false;
 
     bool noSubPkg = false; /**< Whether the package has sub-packages. */
 

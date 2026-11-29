@@ -355,6 +355,12 @@ OPTION("--enable-local-mode", ENABLE_LOCAL_MODE, FLAG, { BACKEND(CJNATIVE) },
 OPTION("--jit", JIT, FLAG, { BACKEND(CJNATIVE) },
     { GROUP(GLOBAL) COMMA GROUP(STABLE) COMMA GROUP(VISIBLE) }, nullptr, {}, MULTIPLE_OCCURRENCE,
     "Use the experimental in-process JIT")
+OPTION("--jit-function-log-mask", JIT_FUNCTION_LOG_MASK, SEPARATED, { BACKEND(CJNATIVE) },
+    { GROUP(GLOBAL) COMMA GROUP(STABLE) COMMA GROUP(VISIBLE) }, nullptr, {}, SINGLE_OCCURRENCE,
+    "JIT function diagnostics: comma-separated asm,entry,regalloc,liveness,metadata or none or all")
+OPTION("--jit-runtime-log", JIT_RUNTIME_LOG, SEPARATED, { BACKEND(CJNATIVE) },
+    { GROUP(GLOBAL) COMMA GROUP(STABLE) COMMA GROUP(VISIBLE) }, nullptr, simple_on_off_mode, SINGLE_OCCURRENCE,
+    "Enable or disable JIT runtime logging")
 OPTION("--dump-ast", DUMP_AST, FLAG, { BACKEND(ALL) },
     { GROUP(GLOBAL) COMMA GROUP(STABLE) COMMA GROUP(VISIBLE) }, nullptr, {}, MULTIPLE_OCCURRENCE,
     "Dump human readable AST when compiling for debug")

@@ -15,7 +15,38 @@
 #include "../RuntimeMetadata/FunctionMetadata.h"
 
 namespace Cangjie::JIT::X86_64 {
-Logger::Logger() noexcept
+FuncPrintMode ParseFuncPrintMode(std::string_view value) noexcept
+{
+    if (value == "none") {
+        return NONE;
+    }
+    if (value == "all") {
+        return ALL;
+    }
+    uint8_t mask = NONE;
+    do {
+        const auto separator = value.find(',');
+        const auto name = value.substr(0, separator);
+        if (name == "asm") {
+            mask |= ASM;
+        } else if (name == "entry") {
+            mask |= ENTRY;
+        } else if (name == "regalloc") {
+            mask |= REGALLOC;
+        } else if (name == "liveness") {
+            mask |= LIVENESS;
+        } else if (name == "metadata") {
+            mask |= METADATA;
+        } 
+        if (separator == std::string_view::npos) {
+            break;
+        }
+        value.remove_prefix(separator + 1);
+    } while (true);
+    return static_cast<FuncPrintMode>(mask);
+}
+
+Logger::Logger(DebugConfig config) noexcept : debugConfig(config)
 {
     assemblyLogger.addFlags(asmjit::FormatFlags::kMachineCode | asmjit::FormatFlags::kHexImms);
 }

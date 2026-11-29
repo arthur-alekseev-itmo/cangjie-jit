@@ -165,7 +165,8 @@ static bool ExecuteCompile(DefaultCompilerInstance& instance)
             WriteError("--jit requires a source package containing CHIR.\n");
             return false;
         }
-        JIT::X86_64::X86_64Compiler jit(globalOptions.importPaths, globalOptions.librarySearchPaths);
+        JIT::X86_64::X86_64Compiler jit(globalOptions.importPaths, globalOptions.librarySearchPaths,
+            globalOptions.jitFunctionLogMask, globalOptions.jitRuntimeLog);
         for (const auto* package : packages) {
             jit.Run(*package, std::cout);
         }

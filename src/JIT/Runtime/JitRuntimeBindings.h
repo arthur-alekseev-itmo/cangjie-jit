@@ -59,7 +59,7 @@ private:
     static std::string GetRuntimeDirectory(const std::string& runtimePath);
     BindingResult LoadRuntime(const std::string& runtimePath);
     BindingResult LoadRequiredSymbols();
-    BindingResult InitializeRuntime(const ::RuntimeParam* params, bool owner);
+    BindingResult InitializeRuntime(const ::RuntimeParam* params, bool owner, RuntimeLogMode logMode);
     Result<void, RuntimeError> FinalizeRuntime();
     Result<void, RuntimeError> UnloadLibraries();
     BindingResult FailInitialization(RuntimeError error);

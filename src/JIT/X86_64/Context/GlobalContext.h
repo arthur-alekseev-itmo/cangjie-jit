@@ -21,8 +21,8 @@
 namespace Cangjie::JIT::X86_64 {
 class GlobalContext final {
 public:
-    explicit GlobalContext(JitRuntime& jitRuntime)
-        : jitRuntime(jitRuntime), allocatorParams(MakeAllocatorParams()), runtime(&allocatorParams)
+    GlobalContext(JitRuntime& jitRuntime, Logger& logger)
+        : jitRuntime(jitRuntime), allocatorParams(MakeAllocatorParams()), runtime(&allocatorParams), logger(logger)
     {
     }
     ~GlobalContext() { jitRuntime.CloseOrTerminate(); }
@@ -104,7 +104,7 @@ private:
     FunctionRegistry functionRegistry;
     LazyCallSiteRegistry lazyCallSites;
     FunctionResolver functionResolver;
-    Logger logger;
+    Logger& logger;
 };
 } // namespace Cangjie::JIT::X86_64
 
